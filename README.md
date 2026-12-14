@@ -4,7 +4,7 @@ Notes application for Mechanix OS on Mecha Comet devices.
 
 ## Overview
 
-Mechanix Notes is a fast, lightweight note-taking application built with Flutter for Mechanix OS. It combines the speed and responsiveness of a local database (**ObjectBox**) and a high-performance Rust full-text search engine (**Tantivy**) with the freedom and interoperability of storing notes as plain **Markdown (`.md`)** files on the filesystem.
+Mechanix Notes is a fast, lightweight note-taking application built with Flutter for Mechanix OS. It pairs a high-performance Rust full-text search engine (**Tantivy**), which serves as both the search and metadata index, with the freedom and interoperability of storing notes as plain **Markdown (`.md`)** files on the filesystem, the sole source of truth.
 
 ---
 
@@ -12,7 +12,8 @@ Mechanix Notes is a fast, lightweight note-taking application built with Flutter
 
 - **Live Markdown Editor**: Native markdown writing experience with dedicated formatting controls for headings, bold, italic, strikethrough, unordered lists, links, blockquotes, and code blocks, along with undo and redo controls.
 - **Plain Markdown Filesystem Storage**: Notes are saved directly as individual, human-readable `.md` files under `~/Documents/notes/` (or `$XDG_DOCUMENTS_DIR/notes`), with atomic writes, filename sanitization, and duplicate conflict handling.
-- **Fast Full-Text Search**: Powered by Tantivy (Rust FFI via `flutter_tantivy`), indexing note titles and content (up to 3,000 characters per note) for instant search results.
+- **Fast Full-Text Search**: Powered by Tantivy (Rust FFI via `flutter_tantivy`), indexing note titles and full content for instant search results.
+- **Fuzzy, Search-as-you-type Matching**: Partial words match as you type (`trend` finds `trending`) and small typos are tolerated (`meating` finds `meeting`), with matching words highlighted in results.
 
 ---
 

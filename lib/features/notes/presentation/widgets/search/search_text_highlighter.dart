@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:mechanix_notes/core/utils/constants.dart';
 
 class SearchTextHighlighter {
+  static final _wordRegex = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
   static TextSpan highlight({
     required String text,
     required String query,
@@ -11,46 +14,83 @@ class SearchTextHighlighter {
       return TextSpan(text: '', style: baseStyle);
     }
 
-    final trimmedQuery = query.trim();
-    if (trimmedQuery.isEmpty) {
+    final terms = _wordRegex
+        .allMatches(query.toLowerCase())
+        .map((m) => m[0]!)
+        .toSet()
+        .toList();
+    if (terms.isEmpty) {
       return TextSpan(text: text, style: baseStyle);
     }
-
-    final lowerText = text.toLowerCase();
-    final lowerQuery = trimmedQuery.toLowerCase();
 
     final spans = <TextSpan>[];
     var start = 0;
-    var index = lowerText.indexOf(lowerQuery, start);
-
-    if (index == -1) {
-      return TextSpan(text: text, style: baseStyle);
-    }
-
-    while (index != -1) {
-      // Add unhighlighted span before the match
-      if (index > start) {
+    for (final word in _wordRegex.allMatches(text)) {
+      final lowerWord = word[0]!.toLowerCase();
+      if (!terms.any((t) => matchesTerm(lowerWord, t))) continue;
+      if (word.start > start) {
         spans.add(
-          TextSpan(text: text.substring(start, index), style: baseStyle),
+          TextSpan(text: text.substring(start, word.start), style: baseStyle),
         );
       }
-
-      // Add highlighted matched span
-      final matchEnd = index + lowerQuery.length;
-      spans.add(
-        TextSpan(text: text.substring(index, matchEnd), style: highlightStyle),
-      );
-
-      start = matchEnd;
-      index = lowerText.indexOf(lowerQuery, start);
+      spans.add(TextSpan(text: word[0], style: highlightStyle));
+      start = word.end;
     }
 
-    // Add remaining trailing unhighlighted text
+    if (spans.isEmpty) {
+      return TextSpan(text: text, style: baseStyle);
+    }
     if (start < text.length) {
       spans.add(TextSpan(text: text.substring(start), style: baseStyle));
     }
-
     return TextSpan(children: spans);
+  }
+
+  @visibleForTesting
+  static bool matchesTerm(String word, String term) {
+    if (word.startsWith(term)) return true;
+    const maxDist = Constants.searchFuzzyDistance;
+    if (maxDist == 0) return false;
+    final minLen = (term.length - maxDist).clamp(1, word.length);
+    final maxLen = (term.length + maxDist).clamp(0, word.length);
+    for (var len = minLen; len <= maxLen; len++) {
+      if (_editDistance(word.substring(0, len), term, maxDist) <= maxDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static int _editDistance(String a, String b, int limit) {
+    if ((a.length - b.length).abs() > limit) return limit + 1;
+    var prev2 = List<int>.filled(b.length + 1, 0);
+    var prev = List<int>.generate(b.length + 1, (j) => j);
+    var cur = List<int>.filled(b.length + 1, 0);
+    for (var i = 1; i <= a.length; i++) {
+      cur[0] = i;
+      var rowMin = cur[0];
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        var d = prev[j] + 1;
+        if (cur[j - 1] + 1 < d) d = cur[j - 1] + 1;
+        if (prev[j - 1] + cost < d) d = prev[j - 1] + cost;
+        if (i > 1 &&
+            j > 1 &&
+            a.codeUnitAt(i - 1) == b.codeUnitAt(j - 2) &&
+            a.codeUnitAt(i - 2) == b.codeUnitAt(j - 1) &&
+            prev2[j - 2] + 1 < d) {
+          d = prev2[j - 2] + 1;
+        }
+        cur[j] = d;
+        if (d < rowMin) rowMin = d;
+      }
+      if (rowMin > limit) return limit + 1;
+      final t = prev2;
+      prev2 = prev;
+      prev = cur;
+      cur = t;
+    }
+    return prev[b.length];
   }
 
   static String cleanSnippet(String text, {String? title}) {

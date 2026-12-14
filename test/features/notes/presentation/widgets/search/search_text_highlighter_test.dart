@@ -2,6 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/search/search_text_highlighter.dart';
 
+const _base = TextStyle(color: Colors.black);
+const _hl = TextStyle(color: Colors.blue);
+
+List<String> _highlighted(String text, String query) {
+  final span = SearchTextHighlighter.highlight(
+    text: text,
+    query: query,
+    baseStyle: _base,
+    highlightStyle: _hl,
+  );
+  return (span.children ?? [span])
+      .cast<TextSpan>()
+      .where((s) => s.style == _hl)
+      .map((s) => s.text!)
+      .toList();
+}
+
 void main() {
   group('SearchTextHighlighter Unit Tests', () {
     const baseStyle = TextStyle(color: Colors.white, fontSize: 16);
@@ -20,27 +37,30 @@ void main() {
       expect(span.children, isNull);
     });
 
-    test('returns unhighlighted full text when query is empty or whitespace', () {
-      final emptySpan = SearchTextHighlighter.highlight(
-        text: 'Hello World',
-        query: '',
-        baseStyle: baseStyle,
-        highlightStyle: highlightStyle,
-      );
-      expect(emptySpan.text, 'Hello World');
-      expect(emptySpan.style, baseStyle);
-      expect(emptySpan.children, isNull);
+    test(
+      'returns unhighlighted full text when query is empty or whitespace',
+      () {
+        final emptySpan = SearchTextHighlighter.highlight(
+          text: 'Hello World',
+          query: '',
+          baseStyle: baseStyle,
+          highlightStyle: highlightStyle,
+        );
+        expect(emptySpan.text, 'Hello World');
+        expect(emptySpan.style, baseStyle);
+        expect(emptySpan.children, isNull);
 
-      final whitespaceSpan = SearchTextHighlighter.highlight(
-        text: 'Hello World',
-        query: '   ',
-        baseStyle: baseStyle,
-        highlightStyle: highlightStyle,
-      );
-      expect(whitespaceSpan.text, 'Hello World');
-      expect(whitespaceSpan.style, baseStyle);
-      expect(whitespaceSpan.children, isNull);
-    });
+        final whitespaceSpan = SearchTextHighlighter.highlight(
+          text: 'Hello World',
+          query: '   ',
+          baseStyle: baseStyle,
+          highlightStyle: highlightStyle,
+        );
+        expect(whitespaceSpan.text, 'Hello World');
+        expect(whitespaceSpan.style, baseStyle);
+        expect(whitespaceSpan.children, isNull);
+      },
+    );
 
     test('returns unhighlighted full text when query is not found', () {
       final span = SearchTextHighlighter.highlight(
@@ -55,26 +75,29 @@ void main() {
       expect(span.children, isNull);
     });
 
-    test('highlights single match with case-insensitivity preserving original text casing', () {
-      final span = SearchTextHighlighter.highlight(
-        text: 'Flutter is awesome',
-        query: 'flutter',
-        baseStyle: baseStyle,
-        highlightStyle: highlightStyle,
-      );
+    test(
+      'highlights single match with case-insensitivity preserving original text casing',
+      () {
+        final span = SearchTextHighlighter.highlight(
+          text: 'Flutter is awesome',
+          query: 'flutter',
+          baseStyle: baseStyle,
+          highlightStyle: highlightStyle,
+        );
 
-      expect(span.children, isNotNull);
-      final children = span.children!.cast<TextSpan>();
-      expect(children.length, 2);
+        expect(span.children, isNotNull);
+        final children = span.children!.cast<TextSpan>();
+        expect(children.length, 2);
 
-      // Matched portion: 'Flutter'
-      expect(children[0].text, 'Flutter');
-      expect(children[0].style, highlightStyle);
+        // Matched portion: 'Flutter'
+        expect(children[0].text, 'Flutter');
+        expect(children[0].style, highlightStyle);
 
-      // Remaining portion: ' is awesome'
-      expect(children[1].text, ' is awesome');
-      expect(children[1].style, baseStyle);
-    });
+        // Remaining portion: ' is awesome'
+        expect(children[1].text, ' is awesome');
+        expect(children[1].style, baseStyle);
+      },
+    );
 
     test('highlights match in middle and at end of text', () {
       final span = SearchTextHighlighter.highlight(
@@ -127,27 +150,25 @@ void main() {
       expect(children[4].style, highlightStyle);
     });
 
-    test('handles special regex characters in query safely without regex errors', () {
-      const specialCharacters = r'[](){}.*+?^$|\';
-      const text = 'Testing special chars: $specialCharacters end.';
+    test(
+      'ignores punctuation-only queries (the index tokenizer drops them)',
+      () {
+        const specialCharacters = r'[](){}.*+?^$|\';
+        const text = 'Testing special chars: $specialCharacters end.';
 
-      for (final char in specialCharacters.split('')) {
-        final span = SearchTextHighlighter.highlight(
-          text: text,
-          query: char,
-          baseStyle: baseStyle,
-          highlightStyle: highlightStyle,
-        );
+        for (final char in specialCharacters.split('')) {
+          final span = SearchTextHighlighter.highlight(
+            text: text,
+            query: char,
+            baseStyle: baseStyle,
+            highlightStyle: highlightStyle,
+          );
 
-        expect(span.children, isNotNull);
-        final matches = span.children!
-            .cast<TextSpan>()
-            .where((s) => s.style == highlightStyle)
-            .toList();
-        expect(matches.isNotEmpty, isTrue, reason: 'Failed for char: $char');
-        expect(matches.first.text, char);
-      }
-    });
+          expect(span.text, text, reason: 'Failed for char: $char');
+          expect(span.children, isNull, reason: 'Failed for char: $char');
+        }
+      },
+    );
 
     test('highlights when entire string matches query', () {
       final span = SearchTextHighlighter.highlight(
@@ -162,6 +183,44 @@ void main() {
       expect(children.length, 1);
       expect(children[0].text, 'EXACT');
       expect(children[0].style, highlightStyle);
+    });
+  });
+
+  group('matchesTerm', () {
+    test('prefix', () {
+      expect(SearchTextHighlighter.matchesTerm('trending', 'trend'), isTrue);
+      expect(SearchTextHighlighter.matchesTerm('trend', 'trend'), isTrue);
+    });
+    test('one typo, transposition', () {
+      expect(SearchTextHighlighter.matchesTerm('meeting', 'meating'), isTrue);
+      expect(SearchTextHighlighter.matchesTerm('flutter', 'fluttre'), isTrue);
+      expect(SearchTextHighlighter.matchesTerm('trending', 'trnd'), isTrue);
+    });
+    test('too far', () {
+      expect(SearchTextHighlighter.matchesTerm('meeting', 'mxxting'), isFalse);
+      expect(SearchTextHighlighter.matchesTerm('apple', 'trend'), isFalse);
+    });
+  });
+
+  group('highlight', () {
+    test('highlights whole word for a prefix query', () {
+      expect(_highlighted('What is Trending now', 'trend'), ['Trending']);
+    });
+    test('highlights each query word', () {
+      expect(_highlighted('Team meeting notes for flutter', 'meet flutter'), [
+        'meeting',
+        'flutter',
+      ]);
+    });
+    test('no match leaves text plain', () {
+      final span = SearchTextHighlighter.highlight(
+        text: 'hello world',
+        query: 'zzz',
+        baseStyle: _base,
+        highlightStyle: _hl,
+      );
+      expect(span.text, 'hello world');
+      expect(span.children, isNull);
     });
   });
 }

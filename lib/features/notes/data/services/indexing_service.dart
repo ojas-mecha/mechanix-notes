@@ -5,11 +5,13 @@ import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/constants.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/services/notes_index.dart';
 
 class IndexingService {
   static const int currentSchemaVersion = 5;
   Future<void>? _initFuture;
   bool _initialized = false;
+  tantivy.TantivyIndex? _index;
 
   bool get isInitialized => _initialized;
 
@@ -34,60 +36,45 @@ class IndexingService {
         await indexDir.create(recursive: true);
       }
 
-      final versionFile = File('${indexDir.path}/version.txt');
-      var needsFresh = false;
-      if (await versionFile.exists()) {
-        final versionStr = (await versionFile.readAsString()).trim();
-        if (int.tryParse(versionStr) != currentSchemaVersion) {
-          needsFresh = true;
-        }
-      } else if (await indexDir.exists()) {
-        final count = await indexDir.list().length;
-        if (count > 0) {
-          needsFresh = true;
-        }
-      }
+      _index = await tantivy.TantivyIndex.open(
+        dirPath: indexDir.path,
+        schema: NotesIndex.buildSchema(),
+        options: const tantivy.IndexOptions(resetOnSchemaChange: true),
+      );
 
-      if (needsFresh) {
-        AppLogger.i(
-          '[IndexingService] Schema version change detected. Recreating fresh index (v$currentSchemaVersion)...',
-        );
-        if (await indexDir.exists()) {
-          await indexDir.delete(recursive: true);
-          await indexDir.create(recursive: true);
-        }
-      }
-
-      try {
-        tantivy.initTantivy(dirPath: indexDir.path);
-      } catch (e) {
-        AppLogger.e(
-          '[IndexingService] Tantivy init failed (corrupted index or missing meta.json): $e. Recreating fresh index...',
-        );
-        if (await indexDir.exists()) {
-          await indexDir.delete(recursive: true);
-          await indexDir.create(recursive: true);
-        }
-        tantivy.initTantivy(dirPath: indexDir.path);
-      }
-
-      await versionFile.writeAsString('$currentSchemaVersion');
       _initialized = true;
-      AppLogger.d('[IndexingService] Ready (v$currentSchemaVersion)');
+      AppLogger.d('[IndexingService] Ready with dynamic NotesIndex');
     } catch (e) {
       AppLogger.e('[IndexingService] Init failed: $e');
       rethrow;
     }
   }
 
-  NoteMetaData docToMetaData(tantivy.Document doc, {String? snippet}) {
+  Map<String, dynamic> noteModelToMap(NoteModel note) {
+    final updatedAtMs = note.updatedAt.millisecondsSinceEpoch;
+    return {
+      'id': note.id,
+      'title': note.title,
+      'preview_text': note.previewText,
+      'content': note.content,
+      'is_pinned': note.isPinned,
+      'updated_at': updatedAtMs,
+      'sort_key': NotesIndex.computeSortKey(note.isPinned, updatedAtMs),
+    };
+  }
+
+  NoteMetaData mapToMetaData(Map<String, dynamic> map) {
+    final updatedAtVal = map['updated_at'];
+    final updatedAtMs = updatedAtVal is int
+        ? updatedAtVal
+        : (updatedAtVal is BigInt ? updatedAtVal.toInt() : 0);
+
     return NoteMetaData(
-      id: doc.id,
-      title: doc.title,
-      previewText: doc.previewText,
-      updatedAt: DateTime.fromMillisecondsSinceEpoch(doc.updatedAt.toInt()),
-      isPinned: doc.isPinned,
-      snippet: snippet,
+      id: map['id'] as String? ?? '',
+      title: map['title'] as String? ?? '',
+      previewText: map['preview_text'] as String? ?? '',
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(updatedAtMs),
+      isPinned: map['is_pinned'] as bool? ?? false,
     );
   }
 
@@ -106,26 +93,13 @@ class IndexingService {
     );
   }
 
-  tantivy.Document noteModelToDoc(NoteModel note) {
-    return tantivy.Document(
-      id: note.id,
-      title: note.title,
-      content: note.content,
-      previewText: note.previewText,
-      isPinned: note.isPinned,
-      updatedAt: tantivy.PlatformInt64Util.from(
-        note.updatedAt.millisecondsSinceEpoch,
-      ),
-    );
-  }
-
   Future<void> upsertNote(NoteModel note) async {
     try {
       if (!_initialized) {
         await initialize();
       }
       AppLogger.d('[IndexingService] Upsert: id=${note.id}');
-      await tantivy.updateDocument(doc: noteModelToDoc(note));
+      await _index!.upsertMaps([noteModelToMap(note)], commit: true);
     } catch (e) {
       AppLogger.e('[IndexingService] Upsert failed (${note.id}): $e');
       rethrow;
@@ -139,8 +113,8 @@ class IndexingService {
         await initialize();
       }
       AppLogger.d('[IndexingService] Batch upsert: ${notes.length} notes');
-      final docs = notes.map(noteModelToDoc).toList();
-      await tantivy.addDocumentsBatch(docs: docs);
+      final maps = notes.map(noteModelToMap).toList();
+      await _index!.upsertMaps(maps, commit: true);
     } catch (e) {
       AppLogger.e('[IndexingService] Batch upsert failed: $e');
       rethrow;
@@ -153,7 +127,7 @@ class IndexingService {
         await initialize();
       }
       AppLogger.d('[IndexingService] Delete: $ids');
-      await tantivy.deleteDocumentsBatch(ids: ids);
+      await _index!.delete(ids: ids, commit: true);
     } catch (e) {
       AppLogger.e('[IndexingService] Delete failed: $e');
     }
@@ -167,35 +141,36 @@ class IndexingService {
       if (!_initialized) {
         await initialize();
       }
-      final docs = await tantivy.getNotes(
-        skip: BigInt.from(skip),
-        take: BigInt.from(take),
+      final maps = await _index!.listMaps(
+        orderBy: 'sort_key',
+        descending: true,
+        offset: skip,
+        limit: take,
       );
-      return docs.map(docToMetaData).toList();
+      return maps.map(mapToMetaData).toList();
     } catch (e) {
       AppLogger.e('[IndexingService] getNotes failed: $e');
       return [];
     }
   }
 
-  tantivy.Document? getDocument(String id) {
-    if (!_initialized) return null;
+  Future<NoteMetaData?> getDocument(String id) async {
+    if (!_initialized || _index == null) return null;
     try {
-      return tantivy.getDocumentById(id: id);
+      final map = await _index!.getMap(id);
+      return map != null ? mapToMetaData(map) : null;
     } catch (e) {
       AppLogger.e('[IndexingService] getDocument failed ($id): $e');
       return null;
     }
   }
 
-  NoteMetaData? getNoteMetaData(String id) {
-    final doc = getDocument(id);
-    if (doc == null) return null;
-    return docToMetaData(doc);
+  Future<NoteMetaData?> getNoteMetaData(String id) {
+    return getDocument(id);
   }
 
-  String? getTitleById(String id) {
-    final doc = getDocument(id);
+  Future<String?> getTitleById(String id) async {
+    final doc = await getDocument(id);
     if (doc != null && doc.title.isNotEmpty) {
       return doc.title;
     }
@@ -204,10 +179,24 @@ class IndexingService {
 
   Future<bool> togglePin(String id) async {
     try {
-      if (!_initialized) {
+      if (!_initialized || _index == null) {
         await initialize();
       }
-      return await tantivy.togglePinDocument(id: id);
+      final map = await _index!.getMap(id);
+      if (map == null) return false;
+
+      final currentPinned = map['is_pinned'] as bool? ?? false;
+      final newPinned = !currentPinned;
+      map['is_pinned'] = newPinned;
+
+      final updatedAtVal = map['updated_at'];
+      final updatedAtMs = updatedAtVal is int
+          ? updatedAtVal
+          : (updatedAtVal is BigInt ? updatedAtVal.toInt() : 0);
+      map['sort_key'] = NotesIndex.computeSortKey(newPinned, updatedAtMs);
+
+      await _index!.upsertMaps([map], commit: true);
+      return newPinned;
     } catch (e) {
       AppLogger.e('[IndexingService] togglePin failed ($id): $e');
       return false;
@@ -220,24 +209,29 @@ class IndexingService {
     int limit = Constants.searchResultLimit,
   }) async {
     try {
-      if (!_initialized) {
+      if (!_initialized || _index == null) {
         await initialize();
       }
       final cleanQuery = query.trim();
       if (cleanQuery.isEmpty) return [];
 
-      final results = await tantivy.searchDocuments(
-        query: cleanQuery,
-        topK: BigInt.from(limit),
+      final results = await _index!.searchMaps(
+        cleanQuery,
+        fields: ['title', 'preview_text', 'content'],
+        offset: 0,
+        limit: limit,
+        fuzzy: const tantivy.FuzzyOptions(
+          distance: Constants.searchFuzzyDistance,
+          prefix: true,
+          transpositionCostOne: true,
+        ),
       );
 
       AppLogger.d(
         '[IndexingService] Search: "$cleanQuery" -> ${results.length}',
       );
 
-      return results
-          .map((r) => docToMetaData(r.doc, snippet: r.snippet))
-          .toList();
+      return results.map((r) => mapToMetaData(r.$2)).toList();
     } catch (e) {
       AppLogger.e('[IndexingService] Search failed ($query): $e');
       return [];
@@ -245,16 +239,13 @@ class IndexingService {
   }
 
   /// Fetches every indexed note, in pages.
-  Future<List<tantivy.Document>> getAllMetadata({int batchSize = 500}) async {
-    if (!_initialized) {
+  Future<List<NoteMetaData>> getAllMetadata({int batchSize = 500}) async {
+    if (!_initialized || _index == null) {
       await initialize();
     }
-    final all = <tantivy.Document>[];
+    final all = <NoteMetaData>[];
     while (true) {
-      final batch = await tantivy.getNotes(
-        skip: BigInt.from(all.length),
-        take: BigInt.from(batchSize),
-      );
+      final batch = await getNotes(skip: all.length, take: batchSize);
       all.addAll(batch);
       if (batch.length < batchSize) return all;
     }

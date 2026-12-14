@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_tantivy/flutter_tantivy.dart' as tantivy;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechanix_notes/core/exceptions/storage_exception.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
@@ -42,23 +41,19 @@ NoteModel _makeNote({
   );
 }
 
-tantivy.Document _makeDoc({
+NoteMetaData _makeDoc({
   required String id,
   required String title,
   String previewText = '',
   bool isPinned = false,
   DateTime? updatedAt,
 }) {
-  final now = DateTime.now();
-  return tantivy.Document(
+  return _makeMetaData(
     id: id,
     title: title,
-    content: '',
     previewText: previewText,
     isPinned: isPinned,
-    updatedAt: tantivy.PlatformInt64Util.from(
-      (updatedAt ?? now).millisecondsSinceEpoch,
-    ),
+    updatedAt: updatedAt,
   );
 }
 
@@ -229,7 +224,7 @@ void main() {
 
         when(
           () => mockIndexingService.getDocument('Renamed.md'),
-        ).thenReturn(null);
+        ).thenAnswer((_) async => null);
         await repository.deleteNotes(['Renamed.md']);
         await pumpEventQueue();
         expect(ids(), ['Old.md']);
@@ -385,7 +380,9 @@ void main() {
   group('getNoteById & getNoteMetaData', () {
     test('returns metadata of single note by id correctly', () async {
       final meta = _makeMetaData(id: 'solo', title: 'Solo Note');
-      when(() => mockIndexingService.getNoteMetaData('solo')).thenReturn(meta);
+      when(
+        () => mockIndexingService.getNoteMetaData('solo'),
+      ).thenAnswer((_) async => meta);
 
       final result = await repository.getNoteMetaData('solo');
 
@@ -400,7 +397,9 @@ void main() {
         markdown: '# Solo Note\nbody',
       );
       final doc = _makeDoc(id: fileName, title: 'Solo Note', isPinned: true);
-      when(() => mockIndexingService.getDocument(fileName)).thenReturn(doc);
+      when(
+        () => mockIndexingService.getDocument(fileName),
+      ).thenAnswer((_) async => doc);
 
       final result = await repository.getNoteById(fileName);
 
@@ -418,7 +417,7 @@ void main() {
         final doc = _makeDoc(id: 'orphan.md', title: 'Orphan');
         when(
           () => mockIndexingService.getDocument('orphan.md'),
-        ).thenReturn(doc);
+        ).thenAnswer((_) async => doc);
 
         final result = await repository.getNoteById('orphan.md');
         await Future<void>.delayed(Duration.zero);
@@ -431,7 +430,9 @@ void main() {
     );
 
     test('returns null when document not found in Tantivy', () async {
-      when(() => mockIndexingService.getDocument('missing')).thenReturn(null);
+      when(
+        () => mockIndexingService.getDocument('missing'),
+      ).thenAnswer((_) async => null);
 
       final result = await repository.getNoteById('missing');
 
@@ -468,7 +469,7 @@ void main() {
       () async {
         when(
           () => mockIndexingService.getDocument('save-test'),
-        ).thenReturn(null);
+        ).thenAnswer((_) async => null);
 
         final note = _makeNote(
           id: 'save-test',
@@ -540,13 +541,10 @@ void main() {
           markdown: 'Body text here',
         );
 
-        final doc = _makeDoc(
-          id: 'Open Test.md',
-          title: 'Open Test',
-        );
+        final doc = _makeDoc(id: 'Open Test.md', title: 'Open Test');
         when(
           () => mockIndexingService.getDocument('Open Test.md'),
-        ).thenReturn(doc);
+        ).thenAnswer((_) async => doc);
 
         final note = await repository.getNoteById('Open Test.md');
 
@@ -576,10 +574,10 @@ void main() {
     test('getNotesMetaData keeps the caller order', () async {
       when(
         () => mockIndexingService.getNoteMetaData('1'),
-      ).thenReturn(_makeMetaData(id: '1', title: 'first'));
+      ).thenAnswer((_) async => _makeMetaData(id: '1', title: 'first'));
       when(
         () => mockIndexingService.getNoteMetaData('2'),
-      ).thenReturn(_makeMetaData(id: '2', title: 'second'));
+      ).thenAnswer((_) async => _makeMetaData(id: '2', title: 'second'));
 
       final result = await repository.getNotesMetaData(['2', '1']);
 
@@ -589,8 +587,10 @@ void main() {
     test('skips ids with no stored note', () async {
       when(
         () => mockIndexingService.getNoteMetaData('1'),
-      ).thenReturn(_makeMetaData(id: '1', title: 'first'));
-      when(() => mockIndexingService.getNoteMetaData('gone')).thenReturn(null);
+      ).thenAnswer((_) async => _makeMetaData(id: '1', title: 'first'));
+      when(
+        () => mockIndexingService.getNoteMetaData('gone'),
+      ).thenAnswer((_) async => null);
 
       final result = await repository.getNotesMetaData(['gone', '1']);
 
@@ -614,6 +614,9 @@ void main() {
       when(
         () => mockIndexingService.togglePin('1'),
       ).thenAnswer((_) async => true);
+      when(
+        () => mockIndexingService.getNoteMetaData('1'),
+      ).thenAnswer((_) async => null);
 
       final result = await repository.togglePinNote('1');
 
@@ -655,10 +658,7 @@ void main() {
     test(
       'purges ghost notes from Tantivy whose files were deleted on disk',
       () async {
-        final ghostDoc = _makeDoc(
-          id: 'ghost-1',
-          title: 'Ghost Note',
-        );
+        final ghostDoc = _makeDoc(id: 'ghost-1', title: 'Ghost Note');
         when(
           () => mockIndexingService.getAllMetadata(),
         ).thenAnswer((_) async => [ghostDoc]);
@@ -792,13 +792,10 @@ void main() {
     test(
       'purges ghost note from Tantivy and returns null when file is missing from disk (Alternative 2)',
       () async {
-        final doc = _makeDoc(
-          id: 'ghost-note',
-          title: 'Ghost Title',
-        );
+        final doc = _makeDoc(id: 'ghost-note', title: 'Ghost Title');
         when(
           () => mockIndexingService.getDocument('ghost-note'),
-        ).thenReturn(doc);
+        ).thenAnswer((_) async => doc);
 
         final result = await repository.getNoteById('ghost-note');
 

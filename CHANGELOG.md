@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0+3] - 2026-12-14
+
+- **Fuzzy & Search-as-you-type Search**:
+  - Search now matches word beginnings, so `trend` finds notes containing `trending`.
+  - Tolerates one typo per word, including swapped adjacent letters (`meating` → `meeting`, `fluttre` → `flutter`). Configurable via `Constants.searchFuzzyDistance` (0–2).
+- **Smarter Result Highlighting**:
+  - Highlights every matching word for each search term, using the same prefix and typo rules as the index, instead of only exact occurrences of the full query.
+
 ## [1.0.0+2] - 2026-11-16
 
 - **Standalone Tantivy Index & Clean Markdown Storage**:

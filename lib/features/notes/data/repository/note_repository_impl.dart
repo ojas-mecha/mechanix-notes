@@ -122,7 +122,7 @@ class NoteRepositoryImpl extends NoteRepository {
             fallbackTitle,
           );
 
-          final existing = _indexingService.getDocument(event.fileName);
+          final existing = await _indexingService.getDocument(event.fileName);
 
           final note = NoteModel(
             id: event.fileName,
@@ -146,9 +146,9 @@ class NoteRepositoryImpl extends NoteRepository {
           final newName = event.fileName;
           final priorDoc =
               (oldName != null
-                  ? _indexingService.getDocument(oldName)
+                  ? await _indexingService.getDocument(oldName)
                   : null) ??
-              _indexingService.getDocument(newName);
+              await _indexingService.getDocument(newName);
           if (oldName != null) {
             await _indexingService.deleteNotesBatch([oldName]);
           }
@@ -211,7 +211,7 @@ class NoteRepositoryImpl extends NoteRepository {
   Future<NoteMetaData?> getNoteMetaData(String id) async {
     try {
       await ensureStoreConnected();
-      return _indexingService.getNoteMetaData(id);
+      return await _indexingService.getNoteMetaData(id);
     } catch (e) {
       AppLogger.e('Failed to fetch note metadata by id: $e');
       return null;
@@ -224,7 +224,7 @@ class NoteRepositoryImpl extends NoteRepository {
       await ensureStoreConnected();
 
       // A note's id is its filename.
-      final doc = _indexingService.getDocument(id);
+      final doc = await _indexingService.getDocument(id);
       final markdown = await _fileStorage.readNoteContent(id);
 
       if (markdown == null) {
@@ -373,10 +373,13 @@ class NoteRepositoryImpl extends NoteRepository {
       // Keep the caller's order (search relevance). Results from the last
       // search already carry their metadata; only fall back to the index for
       // ids that did not come from it.
-      return [
-        for (final id in ids)
-          ?(_searchMeta[id] ?? _indexingService.getNoteMetaData(id)),
-      ];
+      final result = <NoteMetaData>[];
+      for (final id in ids) {
+        final meta =
+            _searchMeta[id] ?? await _indexingService.getNoteMetaData(id);
+        if (meta != null) result.add(meta);
+      }
+      return result;
     } catch (e) {
       AppLogger.e('Failed to load notes metadata: $e');
       return [];
@@ -388,7 +391,7 @@ class NoteRepositoryImpl extends NoteRepository {
     try {
       await ensureStoreConnected();
       final result = await _indexingService.togglePin(id);
-      final meta = _indexingService.getNoteMetaData(id);
+      final meta = await _indexingService.getNoteMetaData(id);
       if (meta != null) {
         _changes.add(_NoteUpserted(meta));
       } else {
@@ -598,12 +601,7 @@ class NoteRepositoryImpl extends NoteRepository {
         try {
           final fileStat = await entity.stat();
           final existingDoc = docsById[fileName];
-
-          final indexedUpdatedAt = existingDoc != null
-              ? DateTime.fromMillisecondsSinceEpoch(
-                  existingDoc.updatedAt.toInt(),
-                )
-              : null;
+          final indexedUpdatedAt = existingDoc?.updatedAt;
 
           // Re-index if missing from Tantivy, modified externally, or its
           // stored title still carries Markdown markers (titles indexed
