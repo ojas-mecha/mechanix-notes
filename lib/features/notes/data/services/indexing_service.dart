@@ -3,12 +3,13 @@ import 'dart:io';
 import 'package:flutter_tantivy/flutter_tantivy.dart' as tantivy;
 import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/constants.dart';
+import 'package:mechanix_notes/core/utils/helper.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_index.dart';
 
 class IndexingService {
-  static const int currentSchemaVersion = 5;
+  static const int currentSchemaVersion = 6;
   Future<void>? _initFuture;
   bool _initialized = false;
   tantivy.TantivyIndex? _index;
@@ -56,7 +57,7 @@ class IndexingService {
       'id': note.id,
       'title': note.title,
       'preview_text': note.previewText,
-      'content': note.content,
+      'content': markdownToPlainText(note.content),
       'is_pinned': note.isPinned,
       'updated_at': updatedAtMs,
       'sort_key': NotesIndex.computeSortKey(note.isPinned, updatedAtMs),
