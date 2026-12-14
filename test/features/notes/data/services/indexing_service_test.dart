@@ -34,7 +34,6 @@ void main() {
       expect(map['content'], isNot(contains('#')));
       expect(map['is_pinned'], isFalse);
       expect(map['updated_at'], updated.millisecondsSinceEpoch);
-      expect(map['sort_key'], updated.millisecondsSinceEpoch);
     });
 
     test('only uses field names defined in the schema', () {
@@ -44,23 +43,10 @@ void main() {
       expect(schemaFields, containsAll(map.keys));
     });
 
-    test('pinned notes get a sort key above every unpinned note', () {
-      final pinnedOld = service.noteModelToMap(
-        note(isPinned: true, updatedAt: DateTime(2020)),
-      );
-      final unpinnedNew = service.noteModelToMap(
-        note(updatedAt: DateTime(2030)),
-      );
+    test('maps is_pinned true when note is pinned', () {
+      final map = service.noteModelToMap(note(isPinned: true));
 
-      expect(pinnedOld['is_pinned'], isTrue);
-      expect(
-        pinnedOld['sort_key'] as int,
-        greaterThan(unpinnedNew['sort_key'] as int),
-      );
-      expect(
-        pinnedOld['sort_key'],
-        NotesIndex.sortKeyPinnedOffset + DateTime(2020).millisecondsSinceEpoch,
-      );
+      expect(map['is_pinned'], isTrue);
     });
 
     test('strips markdown tokens but keeps the words', () {

@@ -1,12 +1,6 @@
 import 'package:flutter_tantivy/flutter_tantivy.dart';
 
 class NotesIndex {
-  static const int sortKeyPinnedOffset = 10000000000000000;
-
-  static int computeSortKey(bool isPinned, int updatedAt) {
-    return isPinned ? (sortKeyPinnedOffset + updatedAt) : updatedAt;
-  }
-
   static SchemaDef buildSchema() {
     return const SchemaDef(
       idField: 'id',
@@ -38,7 +32,7 @@ class NotesIndex {
         FieldDef(
           name: 'content',
           kind: FieldKind.text,
-          stored: false,
+          stored: true,
           indexed: true,
           tokenized: true,
           fast: false,
@@ -49,20 +43,12 @@ class NotesIndex {
           stored: true,
           indexed: false,
           tokenized: false,
-          fast: true,
+          fast: false,
         ),
         FieldDef(
           name: 'updated_at',
           kind: FieldKind.i64,
           stored: true,
-          indexed: false,
-          tokenized: false,
-          fast: true,
-        ),
-        FieldDef(
-          name: 'sort_key',
-          kind: FieldKind.i64,
-          stored: false,
           indexed: false,
           tokenized: false,
           fast: true,

@@ -265,14 +265,14 @@ void main() {
     );
 
     testWidgets(
-      'renders dynamic Tantivy snippet when snippet is present on NoteMetaData',
+      'renders dynamic snippet when snippet is present on NoteMetaData',
       (tester) async {
         final note = createNote(
           id: '1',
           title: 'Deep Research',
           preview: 'Top paragraph introduction text',
           snippet:
-              '... deep dive into <b>compiler</b> optimizations and benchmarks ...',
+              '... deep dive into compiler optimizations and benchmarks ...',
         );
         when(() => mockSearchBloc.state).thenReturn(
           SearchState(status: SearchStatus.success, results: [note]),
@@ -288,7 +288,7 @@ void main() {
         // Title should be visible
         expect(find.text('Deep Research'), findsOneWidget);
 
-        // Highlight for 'compiler' inside the tagged snippet should be active
+        // Highlight for 'compiler' inside the snippet should be active
         bool foundSnippetHighlight = false;
         final richTextWidgets = tester.widgetList<RichText>(
           find.byType(RichText),
@@ -309,14 +309,14 @@ void main() {
     );
 
     testWidgets(
-      'highlights fuzzy matched word from Tantivy <b> tags even if query is a typo',
+      'highlights fuzzy matched word in snippet even if query is a typo',
       (tester) async {
         final note = createNote(
           id: '1',
           title: 'blocks',
           preview: 'hello team world',
           snippet:
-              '... please review the project <b>documentation</b> for details ...',
+              '... please review the project documentation for details ...',
         );
         when(() => mockSearchBloc.state).thenReturn(
           SearchState(status: SearchStatus.success, results: [note]),
@@ -348,7 +348,7 @@ void main() {
         expect(
           foundFuzzyHighlight,
           isTrue,
-          reason: 'Fuzzy match should be highlighted via <b> tag',
+          reason: 'Fuzzy match should be highlighted in snippet',
         );
       },
     );
@@ -360,7 +360,7 @@ void main() {
           id: '1',
           title: 'blocks',
           preview: '# blocks hello team world',
-          snippet: '# <b>blocks</b> hello team world',
+          snippet: '# blocks hello team world',
         );
         when(() => mockSearchBloc.state).thenReturn(
           SearchState(status: SearchStatus.success, results: [note]),
@@ -370,13 +370,11 @@ void main() {
         await tester.pump();
 
         final textField = find.byType(TextField);
-        await tester.enterText(textField, 'block');
+        await tester.enterText(textField, 'hello');
         await tester.pump();
 
-        // Title should be visible
+        // Title should be visible once, and subtitle should strip '# blocks'
         expect(find.text('blocks'), findsOneWidget);
-
-        // Subtitle should not contain leading '#' or repeat the title 'blocks'
         expect(find.textContaining('# blocks'), findsNothing);
         expect(find.textContaining('hello team world'), findsOneWidget);
       },

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mechanix_notes/core/utils/search_matcher.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/search/search_text_highlighter.dart';
 
 const _base = TextStyle(color: Colors.black);
@@ -188,17 +189,17 @@ void main() {
 
   group('matchesTerm', () {
     test('prefix', () {
-      expect(SearchTextHighlighter.matchesTerm('trending', 'trend'), isTrue);
-      expect(SearchTextHighlighter.matchesTerm('trend', 'trend'), isTrue);
+      expect(SearchMatcher.matchesTerm('trending', 'trend'), isTrue);
+      expect(SearchMatcher.matchesTerm('trend', 'trend'), isTrue);
     });
     test('one typo, transposition', () {
-      expect(SearchTextHighlighter.matchesTerm('meeting', 'meating'), isTrue);
-      expect(SearchTextHighlighter.matchesTerm('flutter', 'fluttre'), isTrue);
-      expect(SearchTextHighlighter.matchesTerm('trending', 'trnd'), isTrue);
+      expect(SearchMatcher.matchesTerm('meeting', 'meating'), isTrue);
+      expect(SearchMatcher.matchesTerm('flutter', 'fluttre'), isTrue);
+      expect(SearchMatcher.matchesTerm('trending', 'trnd'), isTrue);
     });
     test('too far', () {
-      expect(SearchTextHighlighter.matchesTerm('meeting', 'mxxting'), isFalse);
-      expect(SearchTextHighlighter.matchesTerm('apple', 'trend'), isFalse);
+      expect(SearchMatcher.matchesTerm('meeting', 'mxxting'), isFalse);
+      expect(SearchMatcher.matchesTerm('apple', 'trend'), isFalse);
     });
   });
 

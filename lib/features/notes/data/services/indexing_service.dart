@@ -4,12 +4,12 @@ import 'package:flutter_tantivy/flutter_tantivy.dart' as tantivy;
 import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/constants.dart';
 import 'package:mechanix_notes/core/utils/helper.dart';
+import 'package:mechanix_notes/core/utils/search_matcher.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_index.dart';
 
 class IndexingService {
-  static const int currentSchemaVersion = 6;
   Future<void>? _initFuture;
   bool _initialized = false;
   tantivy.TantivyIndex? _index;
@@ -60,7 +60,6 @@ class IndexingService {
       'content': markdownToPlainText(note.content),
       'is_pinned': note.isPinned,
       'updated_at': updatedAtMs,
-      'sort_key': NotesIndex.computeSortKey(note.isPinned, updatedAtMs),
     };
   }
 
@@ -143,7 +142,7 @@ class IndexingService {
         await initialize();
       }
       final maps = await _index!.listMaps(
-        orderBy: 'sort_key',
+        orderBy: 'updated_at',
         descending: true,
         offset: skip,
         limit: take,
@@ -190,12 +189,6 @@ class IndexingService {
       final newPinned = !currentPinned;
       map['is_pinned'] = newPinned;
 
-      final updatedAtVal = map['updated_at'];
-      final updatedAtMs = updatedAtVal is int
-          ? updatedAtVal
-          : (updatedAtVal is BigInt ? updatedAtVal.toInt() : 0);
-      map['sort_key'] = NotesIndex.computeSortKey(newPinned, updatedAtMs);
-
       await _index!.upsertMaps([map], commit: true);
       return newPinned;
     } catch (e) {
@@ -232,7 +225,14 @@ class IndexingService {
         '[IndexingService] Search: "$cleanQuery" -> ${results.length}',
       );
 
-      return results.map((r) => mapToMetaData(r.$2)).toList();
+      return results.map((r) {
+        final meta = mapToMetaData(r.$2);
+        final content = r.$2['content'];
+        final snippet = content is String
+            ? SearchMatcher.snippet(content, cleanQuery)
+            : null;
+        return snippet == null ? meta : meta.copyWith(snippet: snippet);
+      }).toList();
     } catch (e) {
       AppLogger.e('[IndexingService] Search failed ($query): $e');
       return [];

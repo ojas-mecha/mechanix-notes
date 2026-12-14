@@ -525,8 +525,7 @@ class NoteRepositoryImpl extends NoteRepository {
     return controller.stream;
   }
 
-  /// Same order as the index's `sort_key`: pinned first, then most recently
-  /// updated.
+  /// Pinned first, then most recently updated.
   static List<NoteMetaData> _sortedForList(Iterable<NoteMetaData> notes) {
     return notes.toList()..sort((a, b) {
       if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;

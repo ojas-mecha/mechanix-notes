@@ -159,7 +159,7 @@ class SearchResultTile extends StatelessWidget {
           if (subtitle != null) ...[
             const SizedBox(height: 4.0),
             Text.rich(
-              SearchTextHighlighter.highlightSnippet(
+              SearchTextHighlighter.highlight(
                 text: subtitle,
                 query: query,
                 baseStyle: supportingStyle,
