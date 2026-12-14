@@ -47,19 +47,31 @@ void main() {
   setUpAll(resetAppData);
   tearDownAll(resetAppData);
 
-  // Matches Image.asset (back button) and ImageIcon (search button).
-  Finder imageAsset(String asset) => find.byWidgetPredicate((w) {
-        final image = w is Image ? w.image : w is ImageIcon ? w.image : null;
-        return image is AssetImage && image.assetName == asset;
-      });
+  // Matches Image.asset (back button) and ImageIcon (search button). An
+  // ImageIcon draws its own Image inside; skip that one so a tap has a single
+  // target.
+  Finder imageAsset(String asset) => find.byElementPredicate((e) {
+    final w = e.widget;
+    final image = w is ImageIcon
+        ? w.image
+        : w is Image && e.findAncestorWidgetOfExactType<ImageIcon>() == null
+        ? w.image
+        : null;
+    return image is AssetImage && image.assetName == asset;
+  });
 
   // A Text widget (plain, or Text.rich as in highlighted search results), so
   // text typed into a field never matches.
-  Finder label(String text) => find.byWidgetPredicate((w) =>
-      w is Text && (w.data ?? w.textSpan?.toPlainText()) == text);
+  Finder label(String text) => find.byWidgetPredicate(
+    (w) => w is Text && (w.data ?? w.textSpan?.toPlainText()) == text,
+  );
 
-  Future<void> waitFor(WidgetTester tester, Finder finder, String what,
-      {int seconds = 30}) async {
+  Future<void> waitFor(
+    WidgetTester tester,
+    Finder finder,
+    String what, {
+    int seconds = 30,
+  }) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
     while (finder.evaluate().isEmpty) {
       if (DateTime.now().isAfter(end)) {
@@ -69,12 +81,18 @@ void main() {
     }
   }
 
-  Future<void> waitForGone(WidgetTester tester, Finder finder, String what,
-      {int seconds = 30}) async {
+  Future<void> waitForGone(
+    WidgetTester tester,
+    Finder finder,
+    String what, {
+    int seconds = 30,
+  }) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
     while (finder.evaluate().isNotEmpty) {
       if (DateTime.now().isAfter(end)) {
-        throw TestFailure('Timed out after $seconds s waiting until gone: $what');
+        throw TestFailure(
+          'Timed out after $seconds s waiting until gone: $what',
+        );
       }
       await tester.pump(const Duration(milliseconds: 200));
     }
@@ -83,7 +101,8 @@ void main() {
   // The note file whose text contains [text].
   Future<File> noteFileContaining(String text) async {
     await for (final e in notesDir.list()) {
-      if (e is File && e.path.endsWith('.md') &&
+      if (e is File &&
+          e.path.endsWith('.md') &&
           (await e.readAsString()).contains(text)) {
         return e;
       }
@@ -105,7 +124,8 @@ void main() {
   // removes the app.
   Future<void> closeApp(WidgetTester tester) async {
     final repo = RepositoryProvider.of<NoteRepository>(
-        tester.element(find.byType(app.NotesApp)));
+      tester.element(find.byType(app.NotesApp)),
+    );
     await repo.close();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
@@ -124,10 +144,18 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // let the save finish
   }
 
-  Future<void> search(WidgetTester tester, String query, String expected) async {
+  Future<void> search(
+    WidgetTester tester,
+    String query,
+    String expected,
+  ) async {
     await tester.enterText(find.byType(TextField), query);
-    await waitFor(tester, label(expected),
-        '"$expected" in the results for "$query"', seconds: 10);
+    await waitFor(
+      tester,
+      label(expected),
+      '"$expected" in the results for "$query"',
+      seconds: 10,
+    );
   }
 
   testWidgets('start 1: save two notes, then close', (tester) async {
@@ -143,18 +171,21 @@ void main() {
     // (the sync ignores differences under 1 s).
     await Future<void>.delayed(const Duration(seconds: 2));
 
-    await File('${notesDir.path}/Added while closed.md')
-        .writeAsString('Added while closed\nWritten by another program.');
+    await File(
+      '${notesDir.path}/Added while closed.md',
+    ).writeAsString('Added while closed\nWritten by another program.');
 
     await (await noteFileContaining('Start gone')).delete();
 
     final one = await noteFileContaining('Start one');
     await one.writeAsString(
-        (await one.readAsString()).replaceFirst('Start one', 'Start one edited'));
+      (await one.readAsString()).replaceFirst('Start one', 'Start one edited'),
+    );
   });
 
-  testWidgets('start 2: the list matches the folder; save and search work',
-      (tester) async {
+  testWidgets('start 2: the list matches the folder; save and search work', (
+    tester,
+  ) async {
     await startApp(tester, 2);
 
     // The start-up sync picks up all three changes.

@@ -294,8 +294,50 @@ class NotesTestApp {
       .map((c) => c.note.title)
       .toList();
 
-  Future<void> waitForNoteCard(String title) =>
-      waitFor(noteCard(title), reason: 'home card "$title"');
+  /// Waits for [title]'s home card, scrolling the list to it if needed: the
+  /// list only builds cards near the viewport, and the window size depends on
+  /// the window manager (a tiling WM may make it much smaller than requested).
+  Future<void> waitForNoteCard(
+    String title, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final card = noteCard(title);
+    final end = DateTime.now().add(timeout);
+    while (card.evaluate().isEmpty) {
+      if (DateTime.now().isAfter(end)) {
+        fail(
+          'Timed out after ${timeout.inSeconds}s waiting for home card '
+          '"$title"',
+        );
+      }
+      _scrollHomeListOnePage();
+      await tester.pump(const Duration(milliseconds: 50));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await tester.ensureVisible(card);
+    await tester.pump();
+  }
+
+  /// Moves the home list down by most of a page, or back to the top once it
+  /// is at the end, so repeated calls visit every card.
+  void _scrollHomeListOnePage() {
+    final cards = find.byType(HomeNoteCard);
+    if (cards.evaluate().isEmpty) return; // list not loaded yet
+    final list = find
+        .ancestor(of: cards.first, matching: find.byType(Scrollable))
+        .first;
+    final position = tester.state<ScrollableState>(list).position;
+    if (position.pixels >= position.maxScrollExtent) {
+      position.jumpTo(position.minScrollExtent);
+    } else {
+      position.jumpTo(
+        (position.pixels + position.viewportDimension * 0.8).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+  }
 
   Future<void> openNote(String title) async {
     await waitForNoteCard(title);

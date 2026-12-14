@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -31,8 +32,24 @@ void main() {
       };
       expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
 
-      // Scrolling to the end of the list works.
+      // A fast fling scrolls the long list, and every card down to the last
+      // can be reached (waitForNoteCard scrolls the rest of the way; a fixed
+      // fling distance depends on card height and window size).
+      // Grab the list's position before the fling: afterwards "Note 0" is
+      // scrolled away and no longer built.
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .ancestor(
+                  of: app.noteCard('Note 0'),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
       await tester.fling(app.noteCard('Note 0'), const Offset(0, -20000), 8000);
+      await app.pumpFor(const Duration(seconds: 1));
+      expect(position.pixels, greaterThan(10000));
       await app.waitForNoteCard('Note 299');
     });
 

@@ -155,7 +155,6 @@ class _NotesTextLinkControlState extends State<NotesTextLinkControl> {
             _ContextualButton(
               buttonKey: const Key('notes_text_contextual_button'),
               isSelected: widget.isTextContextualActive,
-              selectedForegroundColor: context.colorScheme.onSecondaryContainer,
               size: widget.size,
               icon: Image.asset(NotesIcon.h1Icon, height: 15, width: 20),
               onPressed: onPressed(widget.onTextContextualPressed),
@@ -163,7 +162,6 @@ class _NotesTextLinkControlState extends State<NotesTextLinkControl> {
             _ContextualButton(
               buttonKey: const Key('notes_text_h2_button'),
               isSelected: widget.isH2Active,
-              selectedForegroundColor: context.colorScheme.onSecondaryContainer,
               size: widget.size,
               icon: Image.asset(NotesIcon.h2Icon, height: 13, width: 20),
               onPressed: onPressed(widget.onH2Pressed),
@@ -322,7 +320,6 @@ class _ContextualButton extends StatelessWidget {
     required this.onPressed,
     this.isSelected = false,
     required this.size,
-    this.selectedForegroundColor,
   });
 
   final Key buttonKey;
@@ -330,12 +327,11 @@ class _ContextualButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool isSelected;
   final IconButtonSize size;
-  final Color? selectedForegroundColor;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final effectiveSelectedFg = selectedForegroundColor ?? scheme.onSurface;
+    final effectiveSelectedFg = scheme.onSurface;
 
     Widget effectiveIcon = icon;
     if (icon is Image) {

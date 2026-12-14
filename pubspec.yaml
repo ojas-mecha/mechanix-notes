@@ -51,7 +51,7 @@ dependencies:
   flutter_tantivy:
     git:
       url: https://github.com/ojas-mecha/flutter_tantivy.git
-      ref: feat/title-indexing
+      ref: feat/generic-index
   widgets:
     git:
       url: https://github.com/mecha-org/mechanix.dart.git

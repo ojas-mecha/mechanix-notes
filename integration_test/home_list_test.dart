@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:intl/intl.dart';
@@ -51,11 +52,53 @@ void main() {
     });
   });
 
-  /// Group header labels, top to bottom.
-  List<String> groupLabels(WidgetTester tester) => tester
-      .widgetList<HomeGroupHeader>(find.byType(HomeGroupHeader))
-      .map((h) => h.group.customLabel ?? h.group.category.name)
-      .toList();
+  /// Everything [read] returns, top to bottom, across the whole home list.
+  /// Off-screen rows are not built (and a tiling window manager can make the
+  /// window small), so this pages through the list from the top, collecting
+  /// distinct values in order, then scrolls back to the top.
+  Future<List<T>> collectAcrossList<T>(
+    WidgetTester tester,
+    Iterable<T> Function() read,
+  ) async {
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .ancestor(
+                of: find.byType(HomeGroupHeader).first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+
+    position.jumpTo(position.minScrollExtent);
+    await tester.pump();
+    final values = <T>[];
+    while (true) {
+      for (final v in read()) {
+        if (!values.contains(v)) values.add(v);
+      }
+      if (position.pixels >= position.maxScrollExtent) break;
+      position.jumpTo(
+        (position.pixels + position.viewportDimension * 0.8).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      await tester.pump();
+    }
+    position.jumpTo(position.minScrollExtent);
+    await tester.pump();
+    return values;
+  }
+
+  /// Group header labels, top to bottom, across the whole list.
+  Future<List<String>> groupLabels(WidgetTester tester) => collectAcrossList(
+    tester,
+    () => tester
+        .widgetList<HomeGroupHeader>(find.byType(HomeGroupHeader))
+        .map((h) => h.group.customLabel ?? h.group.category.name),
+  );
 
   group('Home list grouping', () {
     testWidgets('notes land in the group for their last change', (
@@ -94,24 +137,31 @@ void main() {
       await app.waitForNoteCard('Old note');
 
       final oldLabel = DateFormat('MMMM yyyy', 'en').format(old);
-      expect(groupLabels(tester), [
+      expect(await groupLabels(tester), [
         'recent',
         if (hasToday) 'today',
         'yesterday',
         'last7Days',
         oldLabel,
       ]);
-      expect(app.homeTitles, [
+      expect(await collectAcrossList(tester, () => app.homeTitles), [
         'Fresh',
         if (hasToday) 'Morning',
         'Yesterday note',
         'Week note',
         'Old note',
       ]);
-      expect(find.text('Recent'), findsOneWidget);
-      expect(find.text('Yesterday'), findsOneWidget);
-      expect(find.text('Last 7 Days'), findsOneWidget);
-      expect(find.text(oldLabel), findsOneWidget);
+      final texts = await collectAcrossList(
+        tester,
+        () => tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data)
+            .whereType<String>(),
+      );
+      expect(
+        texts,
+        containsAll(['Recent', 'Yesterday', 'Last 7 Days', oldLabel]),
+      );
     });
 
     testWidgets('editing an old note moves it to Recent', (tester) async {
@@ -135,7 +185,7 @@ void main() {
         () => app.homeTitles.first == 'Stale',
         reason: 'Stale moved to the top',
       );
-      expect(groupLabels(tester), ['recent']);
+      expect(await groupLabels(tester), ['recent']);
       expect(find.text('Yesterday'), findsNothing);
     });
   });
