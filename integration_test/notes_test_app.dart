@@ -11,6 +11,8 @@ import 'package:mechanix_notes/features/notes/data/repository/note_repository.da
 import 'package:mechanix_notes/features/notes/data/repository/note_repository_impl.dart';
 import 'package:mechanix_notes/features/notes/data/services/note_file_storage.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_watcher.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_bottom_bar.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_formatting_toolbar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/markdown_controller_provider.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/home/home_note_card.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/search/search_list_view.dart';
@@ -468,7 +470,27 @@ class NotesTestApp {
   static const textModeToggle = Key('notes_text_toggle');
   static const linkModeToggle = Key('notes_link_toggle');
 
+  static const toolbarOpenButton = EditorFormattingToolbar.openButtonKey;
+  static const toolbarCloseButton = EditorBottomBar.closeButtonKey;
+
+  bool get isToolbarOpen => find.byType(EditorBottomBar).evaluate().isNotEmpty;
+
+  /// Opens the formatting bar from its floating button, if it is closed.
+  Future<void> openToolbar() async {
+    if (isToolbarOpen) return;
+    await tester.tap(find.byKey(toolbarOpenButton));
+    await pumpFor(const Duration(milliseconds: 400)); // switch animation
+  }
+
+  /// Hides the formatting bar with its close button, if it is open.
+  Future<void> closeToolbar() async {
+    if (!isToolbarOpen) return;
+    await tester.tap(find.byKey(toolbarCloseButton));
+    await pumpFor(const Duration(milliseconds: 400));
+  }
+
   Future<void> tapToolbar(Key button) async {
+    await openToolbar();
     if (find.byKey(button).evaluate().isEmpty) {
       final isLinkButton = button == codeButton || button == checklistButton;
       await tester.tap(
@@ -480,6 +502,8 @@ class NotesTestApp {
     await tester.pump();
   }
 
+  /// Whether [button] shows as active. The bar must be open (see
+  /// [openToolbar]).
   bool isToolbarActive(Key button) =>
       tester.widget<MechanixIconButton>(find.byKey(button)).isSelected ?? false;
 

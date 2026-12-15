@@ -8,6 +8,8 @@ import 'package:live_markdown_editor/live_markdown_editor.dart';
 import 'package:mechanix_notes/features/notes/bloc/editor/editor_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_event.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_bottom_bar.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_formatting_toolbar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_view.dart';
 import 'package:mechanix_notes/l10n/notes_localizations.dart';
 import 'package:mocktail/mocktail.dart';
@@ -211,6 +213,28 @@ void main() {
       await tester.pump();
       verifySaveRequested();
     });
+
+    testWidgets(
+      'formatting FAB matches create-note offset and expanded bar keeps margins',
+      (tester) async {
+        await openEditor(tester);
+        final editorRect = tester.getRect(find.byType(EditorView));
+        final fabFinder = find.byKey(EditorFormattingToolbar.openButtonKey);
+        final fabRect = tester.getRect(fabFinder);
+
+        expect(editorRect.right - fabRect.right, 24);
+        expect(editorRect.bottom - fabRect.bottom, 44);
+
+        await tester.tap(fabFinder);
+        await tester.pumpAndSettle();
+
+        final barRect = tester.getRect(find.byType(EditorBottomBar));
+        expect(barRect.center.dx, editorRect.center.dx);
+        expect(barRect.left - editorRect.left, greaterThanOrEqualTo(26));
+        expect(editorRect.right - barRect.right, greaterThanOrEqualTo(26));
+        expect(editorRect.bottom - barRect.bottom, 20);
+      },
+    );
   });
 }
 

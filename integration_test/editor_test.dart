@@ -118,6 +118,7 @@ void main() {
       await app.setText('# State\nplain **strong** *soft* tail');
 
       await app.placeCaretAfter('stro');
+      await app.openToolbar();
       expect(app.isToolbarActive(NotesTestApp.boldButton), isTrue);
       expect(app.isToolbarActive(NotesTestApp.italicButton), isFalse);
 
@@ -241,6 +242,7 @@ void main() {
       expect(app.editorController.text, '$doc\n');
 
       await app.placeCaretAfter('flo');
+      await app.openToolbar();
       expect(app.isToolbarActive(NotesTestApp.boldButton), isTrue);
       await app.placeCaretAfter('wat');
       expect(app.isToolbarActive(NotesTestApp.italicButton), isTrue);
@@ -273,6 +275,7 @@ void main() {
       expect(app.editorController.text, content);
       expect(find.byType(MechanixCheckbox), findsOneWidget);
       await app.placeCaretAfter('sty');
+      await app.openToolbar();
       expect(app.isToolbarActive(NotesTestApp.italicButton), isTrue);
     });
   });
@@ -300,6 +303,44 @@ void main() {
   });
 
   group('Toolbar modes', () {
+    testWidgets(
+      'the bar is hidden behind a floating button and its close button '
+      'hides it again, keeping focus and the selection',
+      (tester) async {
+        final app = await NotesTestApp.launch(tester);
+        await app.createNote();
+        await app.setText('# Hidden bar\nsome words here');
+        await app.selectText('words');
+        final focus = FocusManager.instance.primaryFocus;
+
+        // A new note starts with only the floating button.
+        expect(app.isToolbarOpen, isFalse);
+        expect(find.byKey(NotesTestApp.toolbarOpenButton), findsOneWidget);
+
+        await app.openToolbar();
+        expect(app.isToolbarOpen, isTrue);
+        expect(find.byKey(NotesTestApp.toolbarOpenButton), findsNothing);
+        expect(find.byKey(NotesTestApp.toolbarCloseButton), findsOneWidget);
+
+        await app.closeToolbar();
+        expect(app.isToolbarOpen, isFalse);
+        expect(find.byKey(NotesTestApp.toolbarOpenButton), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus, focus);
+        expect(app.editorController.text, '# Hidden bar\nsome words here');
+        final sel = app.editorController.selection;
+        expect(
+          app.editorController.text.substring(sel.start, sel.end),
+          'words',
+        );
+
+        // Reopening a note starts closed again.
+        await app.openToolbar();
+        await app.goBack();
+        await app.openNote('Hidden bar');
+        expect(app.isToolbarOpen, isFalse);
+      },
+    );
+
     testWidgets('the mode toggle swaps the buttons shown', (tester) async {
       final app = await NotesTestApp.launch(tester);
       await app.createNote();

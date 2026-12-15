@@ -7,7 +7,7 @@ import 'package:mechanix_notes/core/utils/helper.dart';
 import 'package:mechanix_notes/features/notes/bloc/editor/editor_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_event.dart';
-import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_bottom_bar.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_formatting_toolbar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_content.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_top_bar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/markdown_controller_provider.dart';
@@ -139,15 +139,12 @@ class _EditorViewState extends State<EditorView> {
                     children: [
                       Positioned.fill(child: EditorContent()),
                       Positioned(
-                        left: 26,
-                        right: 26,
-                        bottom: 20,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
                         child: SafeArea(
                           top: false,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: EditorBottomBar(),
-                          ),
+                          child: EditorFormattingToolbar(),
                         ),
                       ),
                     ],

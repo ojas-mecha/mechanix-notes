@@ -2,12 +2,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:live_markdown_editor/live_markdown_editor.dart';
+import 'package:mechanix_notes/core/utils/icons.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/bottom_bar/notes_text_link_control.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/markdown_controller_provider.dart';
 import 'package:widgets/widgets.dart';
 
 class EditorBottomBar extends StatefulWidget {
-  const EditorBottomBar({super.key});
+  const EditorBottomBar({super.key, this.onClose});
+
+  static const closeButtonKey = Key('editor_toolbar_close_button');
+
+  final VoidCallback? onClose;
 
   @override
   State<EditorBottomBar> createState() => _EditorBottomBarState();
@@ -839,7 +844,8 @@ class _EditorBottomBarState extends State<EditorBottomBar> {
     }
     // If the line ended at a newline, include the newline in replacement range
     // so replacing lineStart..lineEnd with ```\n$targetText\n```\n does not leave a duplicate \n
-    final bool hasTrailingNewline = lineEnd < text.length && text[lineEnd] == '\n';
+    final bool hasTrailingNewline =
+        lineEnd < text.length && text[lineEnd] == '\n';
     final int replaceEnd = hasTrailingNewline ? lineEnd + 1 : lineEnd;
 
     final targetText = text.substring(lineStart, lineEnd);
@@ -906,11 +912,31 @@ class _EditorBottomBarState extends State<EditorBottomBar> {
       );
     }
 
+    final onClose = widget.onClose;
     return Container(
       height: 56,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: context.colorScheme.surfaceContainer),
-      child: content,
+      child: onClose == null
+          ? content
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: content),
+                MechanixIconButton.standard(
+                  key: EditorBottomBar.closeButtonKey,
+                  type: IconButtonType.square,
+                  size: IconButtonSize.small,
+                  icon: Image.asset(
+                    NotesIcon.closeIcon,
+                    color: context.colorScheme.onSurfaceVariant,
+                    width: 15,
+                    height: 15,
+                  ),
+                  onPressed: onClose,
+                ),
+              ],
+            ),
     );
   }
 }
