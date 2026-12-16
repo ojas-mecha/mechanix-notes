@@ -15,6 +15,7 @@ class MockNotesBloc extends Mock implements NotesBloc {}
 
 void main() {
   setUpAll(() {
+    registerFallbackValue(EditorTrashRequested());
     registerFallbackValue(DeleteNotes(noteIds: const []));
   });
 
@@ -173,39 +174,36 @@ void main() {
       },
     );
 
-    testWidgets('tapping TRASH in confirmation sheet triggers DeleteNotes', (
-      tester,
-    ) async {
-      await tester.pumpWidget(buildEditorTopBar());
+    testWidgets(
+      'tapping TRASH in confirmation sheet requests trash from EditorBloc',
+      (tester) async {
+        await tester.pumpWidget(buildEditorTopBar());
 
-      // Open menu
-      await tester.tap(find.byType(MechanixIconButton).last);
-      await tester.pumpAndSettle();
+        // Open menu
+        await tester.tap(find.byType(MechanixIconButton).last);
+        await tester.pumpAndSettle();
 
-      // Tap "Move to trash"
-      await tester.tap(find.text('Move to trash'));
-      await tester.pumpAndSettle();
+        // Tap "Move to trash"
+        await tester.tap(find.text('Move to trash'));
+        await tester.pumpAndSettle();
 
-      // Confirmation bottom sheet is displayed
-      expect(
-        find.text('Do you want to move this note to trash?'),
-        findsOneWidget,
-      );
+        // Confirmation bottom sheet is displayed
+        expect(
+          find.text('Do you want to move this note to trash?'),
+          findsOneWidget,
+        );
 
-      // Tap TRASH
-      await tester.tap(find.text('TRASH'));
-      await tester.pumpAndSettle();
+        // Tap TRASH
+        await tester.tap(find.text('TRASH'));
+        await tester.pumpAndSettle();
 
-      // Verify DeleteNotes was dispatched
-      verify(
-        () => mockNotesBloc.add(
-          any(
-            that: isA<DeleteNotes>().having((e) => e.noteIds, 'noteIds', [
-              'test-note-123',
-            ]),
-          ),
-        ),
-      ).called(1);
-    });
+        // EditorView deletes and closes once the bloc has handled the request
+        verify(
+          () => mockEditorBloc.add(any(that: isA<EditorTrashRequested>())),
+        ).called(1);
+        verifyNever(() => mockNotesBloc.add(any()));
+        expect(find.byType(EditorTopBar), findsOneWidget);
+      },
+    );
   });
 }

@@ -21,6 +21,7 @@
   "redo": "Redo",
   "somethingWentWrong": "Something went wrong",
   "goBack": "Go Back",
+  "discardChanges": "Discard changes",
   "deleteNotePrompt": "Delete '{noteTitle}'?",
   "@deleteNotePrompt": {
     "placeholders": {

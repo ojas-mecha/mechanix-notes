@@ -90,8 +90,9 @@ void main() {
       await tester.tap(NotesTestApp.button(NotesIcon.backIcon));
       await app.waitFor(find.text('Failed to save note'));
 
-      // The editor is replaced by the error screen; the file is untouched.
-      expect(find.text('Go Back'), findsOneWidget);
+      // The editor stays open so the save can be retried; the file is untouched.
+      expect(app.editor, findsOneWidget);
+      expect(find.text('Discard changes'), findsOneWidget);
       expect(app.file('Locked.md').readAsStringSync(), '# Locked\nbefore\n');
     });
 

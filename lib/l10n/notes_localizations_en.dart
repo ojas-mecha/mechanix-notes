@@ -76,6 +76,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get goBack => 'Go Back';
 
   @override
+  String get discardChanges => 'Discard changes';
+
+  @override
   String deleteNotePrompt(String noteTitle) {
     return 'Delete \'$noteTitle\'?';
   }

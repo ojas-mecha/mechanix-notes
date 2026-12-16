@@ -7,8 +7,8 @@ import 'package:mechanix_notes/core/utils/helper.dart';
 import 'package:mechanix_notes/features/notes/bloc/editor/editor_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_event.dart';
-import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_formatting_toolbar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_content.dart';
+import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_formatting_toolbar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_top_bar.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/markdown_controller_provider.dart';
 import 'package:mechanix_notes/l10n/notes_localizations.dart';
@@ -53,13 +53,44 @@ class _EditorViewState extends State<EditorView> {
     });
   }
 
-  void _saveOnExit() {
+  void _saveAndExit() {
+    final controller = _controller;
+    if (controller == null) {
+      _close();
+      return;
+    }
     if (_isSavingAndExiting) return;
     _isSavingAndExiting = true;
-    if (_controller != null) {
-      final markdown = _controller!.text;
-      context.read<EditorBloc>().add(EditorSaveRequested(content: markdown));
-    }
+    context.read<EditorBloc>().add(
+      EditorSaveRequested(content: controller.text),
+    );
+  }
+
+  void _close([String? result]) {
+    if (_didPop) return;
+    _didPop = true;
+    // A sheet or menu may have been opened while the save was running.
+    final route = ModalRoute.of(context);
+    Navigator.of(context)
+      ..popUntil((r) => r == route)
+      ..pop(result);
+  }
+
+  void _showError(ErrorCategory error) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    MechanixSnackbar.text(
+      text: localizeError(context, error),
+      persist: false,
+      // Saving may keep failing (e.g. full disk), so offer a way out.
+      action: _controller == null
+          ? null
+          : MechanixSnackbarAction(
+              label: AppLocalizations.of(context)!.discardChanges,
+              onPressed: () {
+                if (mounted) _close();
+              },
+            ),
+    ).show(context);
   }
 
   @override
@@ -72,30 +103,18 @@ class _EditorViewState extends State<EditorView> {
             _controller == null) {
           _initController(state.markdownContent);
         }
-        if (state is EditorDiscarded) {
-          if (!_didPop) {
-            _didPop = true;
-            Navigator.of(context).pop();
-          }
-        }
-        if (state is EditorSaveSuccess) {
-          if (!_didPop) {
-            _didPop = true;
-            Navigator.of(context).pop();
-          }
+        if (state is EditorDiscarded || state is EditorSaveSuccess) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          _close();
         }
         if (state is EditorDeleteRequest) {
           context.read<NotesBloc>().add(DeleteNotes(noteIds: [state.noteId]));
-          if (!_didPop) {
-            _didPop = true;
-            Navigator.of(context).pop(state.noteId);
-          }
+          ScaffoldMessenger.of(context).clearSnackBars();
+          _close(state.noteId);
         }
         if (state is EditorFailure) {
           _isSavingAndExiting = false;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(localizeError(context, state.error))),
-          );
+          _showError(state.error);
           if (state.error == ErrorCategory.noteNotFound) {
             final args =
                 ModalRoute.of(context)?.settings.arguments
@@ -104,10 +123,7 @@ class _EditorViewState extends State<EditorView> {
             if (noteId != null) {
               context.read<NotesBloc>().add(DeleteNotes(noteIds: [noteId]));
             }
-            if (!_didPop) {
-              _didPop = true;
-              Navigator.of(context).pop();
-            }
+            _close();
           }
         }
       },
@@ -152,12 +168,13 @@ class _EditorViewState extends State<EditorView> {
           );
 
           final wrappedShell = PopScope(
-            canPop: true,
+            canPop: false,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) {
                 _didPop = true;
-                _saveOnExit();
+                return;
               }
+              _saveAndExit();
             },
             child: CallbackShortcuts(
               bindings: {

@@ -27,6 +27,7 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
         EditorSaveRequested() => _onSaveRequested(event, emit),
         EditorAutoSaveRequested() => _onAutoSaveRequested(event, emit),
         EditorPinToggled() => _onPinToggled(event, emit),
+        EditorTrashRequested() => _onTrashRequested(event, emit),
       },
       transformer: sequential(),
     );
@@ -128,6 +129,12 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
     }
   }
 
+  void _emitSaveFailure(ErrorCategory error, Emitter<EditorState> emit) {
+    final latest = state;
+    emit(EditorFailure(error));
+    if (latest is EditorLoaded) emit(latest.copyWith(isSaving: false));
+  }
+
   Future<void> _onSaveRequested(
     EditorSaveRequested event,
     Emitter<EditorState> emit,
@@ -199,17 +206,17 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
       emit(EditorSaveSuccess(savedId));
     } on DbFullException catch (e) {
       AppLogger.e('EditorBloc: Manual save failed due to full database: $e');
-      emit(const EditorFailure(ErrorCategory.storageFull));
+      _emitSaveFailure(ErrorCategory.storageFull, emit);
     } on FileSystemException catch (e) {
       if (e.osError?.errorCode == 28 || e.message.contains('No space left')) {
-        emit(const EditorFailure(ErrorCategory.storageFull));
+        _emitSaveFailure(ErrorCategory.storageFull, emit);
       } else {
         AppLogger.e('EditorBloc: Manual save failed: $e');
-        emit(const EditorFailure(ErrorCategory.failedToSaveNote));
+        _emitSaveFailure(ErrorCategory.failedToSaveNote, emit);
       }
     } catch (e) {
       AppLogger.e('EditorBloc: Manual save failed: $e');
-      emit(const EditorFailure(ErrorCategory.failedToSaveNote));
+      _emitSaveFailure(ErrorCategory.failedToSaveNote, emit);
     }
   }
 
@@ -351,10 +358,10 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
       );
     } on DbFullException catch (e) {
       AppLogger.e('EditorBloc: Auto-save failed due to full database: $e');
-      emit(const EditorFailure(ErrorCategory.storageFull));
+      _emitSaveFailure(ErrorCategory.storageFull, emit);
     } on FileSystemException catch (e) {
       if (e.osError?.errorCode == 28 || e.message.contains('No space left')) {
-        emit(const EditorFailure(ErrorCategory.storageFull));
+        _emitSaveFailure(ErrorCategory.storageFull, emit);
       } else {
         AppLogger.e('EditorBloc: Auto-save failed: $e');
       }
@@ -382,5 +389,18 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
     if (!current.isNewNote) {
       await _repository.togglePinNote(current.noteId);
     }
+  }
+
+  void _onTrashRequested(
+    EditorTrashRequested event,
+    Emitter<EditorState> emit,
+  ) {
+    final current = state;
+    if (current is! EditorLoaded) return;
+    emit(
+      current.isNewNote
+          ? const EditorDiscarded()
+          : EditorDeleteRequest(current.noteId),
+    );
   }
 }

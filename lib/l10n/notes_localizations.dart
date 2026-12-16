@@ -226,6 +226,12 @@ abstract class AppLocalizations {
   /// **'Go Back'**
   String get goBack;
 
+  /// No description provided for @discardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes'**
+  String get discardChanges;
+
   /// No description provided for @deleteNotePrompt.
   ///
   /// In en, this message translates to:

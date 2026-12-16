@@ -24,6 +24,8 @@ final class EditorAutoSaveRequested extends EditorPersistEvent {
 
 final class EditorPinToggled extends EditorPersistEvent {}
 
+final class EditorTrashRequested extends EditorPersistEvent {}
+
 final class _EditorNoteRenamed extends EditorEvent {
   final NoteRenamed renamed;
   _EditorNoteRenamed(this.renamed);

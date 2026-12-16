@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mechanix_notes/core/utils/icons.dart';
 import 'package:mechanix_notes/features/notes/bloc/editor/editor_bloc.dart';
-import 'package:mechanix_notes/features/notes/bloc/notes/notes_bloc.dart';
-import 'package:mechanix_notes/features/notes/bloc/notes/notes_event.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/editor_trash_confirmation_sheet.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/markdown_controller_provider.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/editor/topbar/editor_undo_redo_actions.dart';
@@ -29,25 +27,10 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   void _showTrashConfirmationSheet(BuildContext context) {
     final editorBloc = context.read<EditorBloc>();
-    final notesBloc = context.read<NotesBloc>();
-    final navigator = Navigator.of(context);
 
     EditorTrashConfirmationSheet.show(
       context: context,
-      onConfirm: () {
-        final editorState = editorBloc.state;
-        String? noteId;
-        if (editorState is EditorLoaded && !editorState.isNewNote) {
-          noteId = editorState.noteId;
-        } else if (editorState is EditorSaveSuccess) {
-          noteId = editorState.noteId;
-        }
-
-        if (noteId != null) {
-          notesBloc.add(DeleteNotes(noteIds: [noteId]));
-        }
-        navigator.pop();
-      },
+      onConfirm: () => editorBloc.add(EditorTrashRequested()),
     );
   }
 

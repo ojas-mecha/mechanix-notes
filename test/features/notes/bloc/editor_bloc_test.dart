@@ -500,6 +500,7 @@ void main() {
           'error',
           ErrorCategory.failedToSaveNote,
         ),
+        isA<EditorLoaded>().having((s) => s.isSaving, 'isSaving', false),
       ],
     );
 
@@ -527,6 +528,7 @@ void main() {
           'error',
           ErrorCategory.storageFull,
         ),
+        isA<EditorLoaded>().having((s) => s.isSaving, 'isSaving', false),
       ],
     );
 
@@ -553,6 +555,7 @@ void main() {
           'error',
           ErrorCategory.failedToSaveNote,
         ),
+        isA<EditorLoaded>().having((s) => s.isSaving, 'isSaving', false),
       ],
       verify: (_) => verifyNever(() => repository.upsertNote(any())),
     );
@@ -723,6 +726,7 @@ void main() {
           'error',
           ErrorCategory.failedToSaveNote,
         ),
+        isA<EditorLoaded>().having((s) => s.isSaving, 'isSaving', false),
       ],
     );
 
@@ -748,6 +752,7 @@ void main() {
           'error',
           ErrorCategory.failedToSaveNote,
         ),
+        isA<EditorLoaded>().having((s) => s.isSaving, 'isSaving', false),
       ],
     );
 
