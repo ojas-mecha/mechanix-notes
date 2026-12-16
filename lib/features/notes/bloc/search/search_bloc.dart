@@ -6,6 +6,7 @@ import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/constants.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_event.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_state.dart';
+import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 
 class SearchBloc extends Bloc<SearchEvent, SearchState> {
@@ -15,6 +16,10 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   /// Ids removed while a search was in flight; that search may have read the
   /// index before the removal and must not show them.
   final Set<String> _removedDuringSearch = {};
+
+  /// Changes with every new or cleared search, so a page that arrives late is
+  /// not added to another search's results.
+  int _searchCount = 0;
 
   SearchBloc({required this.noteRepository}) : super(const SearchState()) {
     on<SearchQueryChanged>(_onSearchQueryChanged, transformer: restartable());
@@ -42,6 +47,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     SearchQueryChanged event,
     Emitter<SearchState> emit,
   ) async {
+    _searchCount++;
     final query = event.query.trim();
     if (query.length < Constants.minSearchQueryLength) {
       emit(const SearchState());
@@ -59,23 +65,17 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
 
     _removedDuringSearch.clear();
     try {
-      var ids = await noteRepository.searchNoteIds(query);
-      var firstPage = await noteRepository.getNotesMetaData(_pageIds(ids, 0));
-      if (_removedDuringSearch.isNotEmpty) {
-        bool kept(String id) => !_removedDuringSearch.contains(id);
-        ids = ids.where(kept).toList();
-        firstPage = firstPage.where((n) => kept(n.id)).toList();
-      }
+      final page = await noteRepository.searchNotes(query);
+      final notes = _withoutRemoved(page.notes);
 
-      AppLogger.i("Found ${ids.length} matching notes");
+      AppLogger.i("Loaded ${notes.length} matching notes");
 
       emit(
         state.copyWith(
           status: SearchStatus.success,
-          results: firstPage,
-          resultIds: ids,
-          hasMore: ids.length > firstPage.length,
-          currentPage: 0,
+          results: notes,
+          hasMore: page.hasMore,
+          nextOffset: notes.length,
           isLoadingMore: false,
         ),
       );
@@ -89,69 +89,64 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     LoadMoreSearchResults event,
     Emitter<SearchState> emit,
   ) async {
+    // While a new search runs, the query no longer matches the results.
+    if (state.status != SearchStatus.success) return;
     if (state.isLoadingMore || !state.hasMore) return;
 
     AppLogger.i("Loading more search results");
-    final ids = state.resultIds;
-    final nextPage = state.currentPage + 1;
-    // Offset by what is loaded, not by page number: removals shift the ids.
-    final loaded = state.results.length;
-    final pageIds = ids.skip(loaded).take(Constants.pageSize).toList();
-
-    if (pageIds.isEmpty) {
-      emit(state.copyWith(hasMore: false));
-      return;
-    }
-
+    final search = _searchCount;
+    _removedDuringSearch.clear();
     emit(state.copyWith(isLoadingMore: true));
 
     try {
-      final newBatch = await noteRepository.getNotesMetaData(pageIds);
+      final page = await noteRepository.searchNotes(
+        state.query,
+        offset: state.nextOffset,
+      );
+      if (search != _searchCount) return;
 
-      if (_isStale(ids)) return;
+      final notes = _withoutRemoved(page.notes);
+      // A note edited since the last page may have moved into this one.
+      final shown = {for (final n in state.results) n.id};
 
       emit(
         state.copyWith(
-          results: [...state.results, ...newBatch],
+          results: [
+            ...state.results,
+            ...notes.where((n) => !shown.contains(n.id)),
+          ],
           isLoadingMore: false,
-          hasMore: loaded + pageIds.length < ids.length,
-          currentPage: nextPage,
+          hasMore: page.hasMore,
+          nextOffset: state.nextOffset + notes.length,
         ),
       );
     } catch (e) {
       AppLogger.e("Error loading more search results: $e");
-      if (!_isStale(ids)) emit(state.copyWith(isLoadingMore: false));
+      if (search == _searchCount) emit(state.copyWith(isLoadingMore: false));
     }
   }
 
-  bool _isStale(List<String> ids) =>
-      state.status != SearchStatus.success || !identical(state.resultIds, ids);
-
-  static List<String> _pageIds(List<String> ids, int page) =>
-      ids.skip(page * Constants.pageSize).take(Constants.pageSize).toList();
+  List<NoteMetaData> _withoutRemoved(List<NoteMetaData> notes) =>
+      notes.where((n) => !_removedDuringSearch.contains(n.id)).toList();
 
   void _onNotesRemoved(SearchNotesRemoved event, Emitter<SearchState> emit) {
-    final ids = event.ids;
-    _removedDuringSearch.addAll(ids);
-    if (!state.resultIds.any(ids.contains)) return;
-
-    final remainingIds = state.resultIds
-        .where((id) => !ids.contains(id))
+    _removedDuringSearch.addAll(event.ids);
+    final remaining = state.results
+        .where((n) => !event.ids.contains(n.id))
         .toList();
-    final remainingResults = state.results
-        .where((n) => !ids.contains(n.id))
-        .toList();
+    final removed = state.results.length - remaining.length;
+    if (removed == 0) return;
 
     emit(
       state.copyWith(
-        results: remainingResults,
-        resultIds: remainingIds,
-        hasMore: remainingResults.length < remainingIds.length,
+        results: remaining,
+        nextOffset: state.nextOffset - removed,
       ),
     );
   }
 
   void _onClearSearch(ClearSearch event, Emitter<SearchState> emit) {
+    _searchCount++;
     emit(const SearchState());
   }
 }

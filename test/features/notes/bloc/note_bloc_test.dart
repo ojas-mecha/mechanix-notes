@@ -9,6 +9,7 @@ import 'package:mechanix_notes/features/notes/bloc/notes/notes_event.dart';
 import 'package:mechanix_notes/features/notes/bloc/notes/notes_state.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/models/time_group.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 
@@ -85,10 +86,8 @@ class FakeNoteRepository implements NoteRepository {
   Stream<Set<String>> get noteRemovals => const Stream.empty();
 
   @override
-  Future<List<String>> searchNoteIds(String query) async => [];
-
-  @override
-  Future<List<NoteMetaData>> getNotesMetaData(List<String> ids) async => [];
+  Future<SearchPage> searchNotes(String query, {int offset = 0}) async =>
+      const SearchPage();
 
   @override
   Future<List<NoteMetaData>> getNotesFromTantivy({int limit = 45}) async =>

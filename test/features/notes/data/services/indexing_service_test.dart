@@ -168,4 +168,26 @@ void main() {
       expect(meta.snippet, isNull);
     });
   });
+
+  group('IndexingService.withSnippets', () {
+    test('adds a snippet around the match, keeping the order', () async {
+      final metas = await service.withSnippets([
+        service.noteModelToMap(note()),
+        service.noteModelToMap(note(id: 'Other.md', content: 'a passport')),
+      ], 'passport');
+
+      expect(metas.map((m) => m.id), ['Trip.md', 'Other.md']);
+      expect(metas.first.snippet, contains('pack the passport'));
+      expect(metas.last.snippet, 'a passport');
+    });
+
+    test('leaves the snippet empty when the text does not match', () async {
+      final metas = await service.withSnippets([
+        service.noteModelToMap(note()),
+        {'id': 'empty.md', 'title': 'passport'},
+      ], 'elephant');
+
+      expect(metas.map((m) => m.snippet), [null, null]);
+    });
+  });
 }

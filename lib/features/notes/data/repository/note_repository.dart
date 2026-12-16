@@ -1,5 +1,6 @@
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 
 abstract class NoteRepository {
   /// Emits the metadata of all notes (pinned first, then most recently
@@ -13,8 +14,7 @@ abstract class NoteRepository {
   /// Emits the ids of notes once they have been removed from the index
   /// (deleted in the app or on disk).
   Stream<Set<String>> get noteRemovals;
-  Future<List<String>> searchNoteIds(String query);
-  Future<List<NoteMetaData>> getNotesMetaData(List<String> ids);
+  Future<SearchPage> searchNotes(String query, {int offset = 0});
   Future<bool> togglePinNote(String id);
   Future<List<NoteMetaData>> getNotesFromTantivy({int limit = 45});
   Future<int> syncNotesFromDisk();

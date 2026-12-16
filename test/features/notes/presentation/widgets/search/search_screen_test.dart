@@ -6,6 +6,7 @@ import 'package:mechanix_notes/features/notes/bloc/search/search_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_event.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_state.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 import 'package:mechanix_notes/features/notes/presentation/screens/search.dart';
 import 'package:mechanix_notes/features/notes/presentation/widgets/search/search_message_view.dart';
@@ -76,8 +77,8 @@ void main() {
       'renders search text field initially focused and in clean state',
       (tester) async {
         when(
-          () => mockRepository.searchNoteIds(any()),
-        ).thenAnswer((_) async => []);
+          () => mockRepository.searchNotes(any()),
+        ).thenAnswer((_) async => const SearchPage());
 
         await tester.pumpWidget(buildAppWithRepository());
         await tester.pumpAndSettle();
@@ -97,11 +98,8 @@ void main() {
           preview: 'Milk, Eggs',
         );
         when(
-          () => mockRepository.searchNoteIds('Groceries'),
-        ).thenAnswer((_) async => [note.id]);
-        when(
-          () => mockRepository.getNotesMetaData([note.id]),
-        ).thenAnswer((_) async => [note]);
+          () => mockRepository.searchNotes('Groceries'),
+        ).thenAnswer((_) async => SearchPage(notes: [note]));
 
         await tester.pumpWidget(buildAppWithRepository());
         await tester.pumpAndSettle();
@@ -113,7 +111,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
 
-        verify(() => mockRepository.searchNoteIds('Groceries')).called(1);
+        verify(() => mockRepository.searchNotes('Groceries')).called(1);
         expect(find.text('Buy Groceries'), findsOneWidget);
       },
     );

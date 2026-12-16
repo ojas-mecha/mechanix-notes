@@ -281,7 +281,6 @@ void main() {
       );
 
       final first = searchBloc(tester).state;
-      expect(first.resultIds, hasLength(26));
       expect(first.results, hasLength(20)); // one page
       expect(first.hasMore, isTrue);
 

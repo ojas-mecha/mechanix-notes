@@ -64,10 +64,7 @@ void main() {
       status: SearchStatus.success,
       query: 'note',
       results: results,
-      resultIds: [
-        ...results.map((n) => n.id),
-        if (hasMore) ...['more1.md', 'more2.md'],
-      ],
+      nextOffset: loaded,
       hasMore: hasMore,
       isLoadingMore: isLoadingMore,
     );

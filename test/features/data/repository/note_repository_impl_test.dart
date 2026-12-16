@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mechanix_notes/core/exceptions/storage_exception.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository_impl.dart';
 import 'package:mechanix_notes/features/notes/data/services/indexing_service.dart';
@@ -125,7 +126,9 @@ void main() {
         take: any(named: 'take'),
       ),
     ).thenAnswer((_) async => []);
-    when(() => mockIndexingService.search(any())).thenAnswer((_) async => []);
+    when(
+      () => mockIndexingService.search(any()),
+    ).thenAnswer((_) async => const SearchPage());
     when(
       () => mockIndexingService.getAllMetadata(),
     ).thenAnswer((_) async => []);
@@ -555,53 +558,31 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // searchNoteIds / getNotesMetaData
+  // searchNotes
   // -------------------------------------------------------------------------
 
-  group('searchNoteIds / getNotesMetaData', () {
-    test('searchNoteIds returns ids from IndexingService in order', () async {
-      final meta1 = _makeMetaData(id: '1', title: 'matching title');
-      final meta2 = _makeMetaData(id: '2', title: 'other');
+  group('searchNotes', () {
+    test('returns the requested page from IndexingService', () async {
+      final page = SearchPage(
+        notes: [_makeMetaData(id: '1', title: 'matching title')],
+        hasMore: true,
+      );
+      when(
+        () => mockIndexingService.search('match', offset: 20),
+      ).thenAnswer((_) async => page);
+
+      expect(await repository.searchNotes('match', offset: 20), same(page));
+    });
+
+    test('returns an empty page when the index fails', () async {
       when(
         () => mockIndexingService.search('match'),
-      ).thenAnswer((_) async => [meta1, meta2]);
+      ).thenThrow(Exception('index error'));
 
-      final result = await repository.searchNoteIds('match');
+      final page = await repository.searchNotes('match');
 
-      expect(result, ['1', '2']);
-    });
-
-    test('getNotesMetaData keeps the caller order', () async {
-      when(
-        () => mockIndexingService.getNoteMetaData('1'),
-      ).thenAnswer((_) async => _makeMetaData(id: '1', title: 'first'));
-      when(
-        () => mockIndexingService.getNoteMetaData('2'),
-      ).thenAnswer((_) async => _makeMetaData(id: '2', title: 'second'));
-
-      final result = await repository.getNotesMetaData(['2', '1']);
-
-      expect(result.map((n) => n.id), ['2', '1']);
-    });
-
-    test('skips ids with no stored note', () async {
-      when(
-        () => mockIndexingService.getNoteMetaData('1'),
-      ).thenAnswer((_) async => _makeMetaData(id: '1', title: 'first'));
-      when(
-        () => mockIndexingService.getNoteMetaData('gone'),
-      ).thenAnswer((_) async => null);
-
-      final result = await repository.getNotesMetaData(['gone', '1']);
-
-      expect(result.map((n) => n.id), ['1']);
-    });
-
-    test('does not touch the index for an empty id list', () async {
-      final result = await repository.getNotesMetaData([]);
-
-      expect(result, isEmpty);
-      verifyNever(() => mockIndexingService.getNoteMetaData(any()));
+      expect(page.notes, isEmpty);
+      expect(page.hasMore, isFalse);
     });
   });
 

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tantivy/flutter_tantivy.dart' as tantivy;
 import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/constants.dart';
@@ -7,6 +8,7 @@ import 'package:mechanix_notes/core/utils/helper.dart';
 import 'package:mechanix_notes/core/utils/search_matcher.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_index.dart';
 
 class IndexingService {
@@ -197,23 +199,24 @@ class IndexingService {
     }
   }
 
-  /// Performs a full-text search against the Tantivy index, returning matching NoteMetaData in order of relevance.
-  Future<List<NoteMetaData>> search(
+  Future<SearchPage> search(
     String query, {
-    int limit = Constants.searchResultLimit,
+    int offset = 0,
+    int limit = Constants.pageSize,
   }) async {
     try {
       if (!_initialized || _index == null) {
         await initialize();
       }
       final cleanQuery = query.trim();
-      if (cleanQuery.isEmpty) return [];
+      if (cleanQuery.isEmpty) return const SearchPage();
 
-      final results = await _index!.searchMaps(
+      // One extra hit tells whether another page follows.
+      final hits = await _index!.searchMaps(
         cleanQuery,
         fields: ['title', 'preview_text', 'content'],
-        offset: 0,
-        limit: limit,
+        offset: offset,
+        limit: limit + 1,
         fuzzy: const tantivy.FuzzyOptions(
           distance: Constants.searchFuzzyDistance,
           prefix: true,
@@ -222,21 +225,42 @@ class IndexingService {
       );
 
       AppLogger.d(
-        '[IndexingService] Search: "$cleanQuery" -> ${results.length}',
+        '[IndexingService] Search: "$cleanQuery" @$offset -> ${hits.length}',
       );
 
-      return results.map((r) {
-        final meta = mapToMetaData(r.$2);
-        final content = r.$2['content'];
-        final snippet = content is String
-            ? SearchMatcher.snippet(content, cleanQuery)
-            : null;
-        return snippet == null ? meta : meta.copyWith(snippet: snippet);
-      }).toList();
+      return SearchPage(
+        notes: await withSnippets([
+          for (final hit in hits.take(limit)) hit.$2,
+        ], cleanQuery),
+        hasMore: hits.length > limit,
+      );
     } catch (e) {
       AppLogger.e('[IndexingService] Search failed ($query): $e');
-      return [];
+      return const SearchPage();
     }
+  }
+
+  @visibleForTesting
+  Future<List<NoteMetaData>> withSnippets(
+    List<Map<String, dynamic>> maps,
+    String query,
+  ) async {
+    if (maps.isEmpty) return const [];
+    final snippets = await compute(_buildSnippets, (
+      [for (final map in maps) map['content'] as String? ?? ''],
+      query,
+    ));
+    return [
+      for (final (i, map) in maps.indexed)
+        mapToMetaData(map).copyWith(snippet: snippets[i]),
+    ];
+  }
+
+  static List<String?> _buildSnippets((List<String>, String) args) {
+    final (contents, query) = args;
+    return [
+      for (final content in contents) SearchMatcher.snippet(content, query),
+    ];
   }
 
   /// Fetches every indexed note, in pages.

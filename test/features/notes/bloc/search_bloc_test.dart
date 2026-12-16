@@ -7,6 +7,7 @@ import 'package:mechanix_notes/features/notes/bloc/search/search_bloc.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_event.dart';
 import 'package:mechanix_notes/features/notes/bloc/search/search_state.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -33,9 +34,8 @@ Matcher stateMatching({
   SearchStatus? status,
   String? query,
   int? resultsLength,
-  int? idsLength,
   bool? hasMore,
-  int? currentPage,
+  int? nextOffset,
   bool? isLoadingMore,
 }) {
   return predicate<SearchState>((s) {
@@ -44,11 +44,8 @@ Matcher stateMatching({
     if (resultsLength != null && s.results.length != resultsLength) {
       return false;
     }
-    if (idsLength != null && s.resultIds.length != idsLength) {
-      return false;
-    }
     if (hasMore != null && s.hasMore != hasMore) return false;
-    if (currentPage != null && s.currentPage != currentPage) return false;
+    if (nextOffset != null && s.nextOffset != nextOffset) return false;
     if (isLoadingMore != null && s.isLoadingMore != isLoadingMore) return false;
     return true;
   }, 'SearchState matches expected fields');
@@ -61,20 +58,23 @@ Matcher stateMatching({
 void main() {
   late MockNoteRepository mockRepo;
 
-  setUpAll(() {
-    registerFallbackValue(<String>[]);
-  });
-
   setUp(() {
     mockRepo = MockNoteRepository();
     when(() => mockRepo.noteRemovals).thenAnswer((_) => const Stream.empty());
-    when(() => mockRepo.getNotesMetaData(any())).thenAnswer(
-      (invocation) async => [
-        for (final id in invocation.positionalArguments.first as List<String>)
-          makeNote(id: id),
-      ],
-    );
   });
+
+  /// Serves [matches] for [query] one page at a time, like the real index.
+  void stubSearch(String query, List<NoteMetaData> matches) {
+    when(
+      () => mockRepo.searchNotes(query, offset: any(named: 'offset')),
+    ).thenAnswer((inv) async {
+      final offset = inv.namedArguments[#offset] as int? ?? 0;
+      return SearchPage(
+        notes: matches.skip(offset).take(Constants.pageSize).toList(),
+        hasMore: matches.length > offset + Constants.pageSize,
+      );
+    });
+  }
 
   SearchBloc buildBloc() => SearchBloc(noteRepository: mockRepo);
 
@@ -120,7 +120,7 @@ void main() {
       act: (bloc) => bloc.add(SearchQueryChanged(query: '')),
       expect: () => [const SearchState()],
       verify: (_) {
-        verifyNever(() => mockRepo.searchNoteIds(any()));
+        verifyNever(() => mockRepo.searchNotes(any()));
       },
     );
 
@@ -130,7 +130,7 @@ void main() {
       act: (bloc) => bloc.add(SearchQueryChanged(query: '   ')),
       expect: () => [const SearchState()],
       verify: (_) {
-        verifyNever(() => mockRepo.searchNoteIds(any()));
+        verifyNever(() => mockRepo.searchNotes(any()));
       },
     );
 
@@ -140,7 +140,7 @@ void main() {
       act: (bloc) => bloc.add(SearchQueryChanged(query: '\t\n  \n')),
       expect: () => [const SearchState()],
       verify: (_) {
-        verifyNever(() => mockRepo.searchNoteIds(any()));
+        verifyNever(() => mockRepo.searchNotes(any()));
       },
     );
 
@@ -151,9 +151,8 @@ void main() {
         status: SearchStatus.success,
         query: 'old',
         results: buildNoteList(5),
-        resultIds: idsOf(buildNoteList(5)),
         hasMore: true,
-        currentPage: 2,
+        nextOffset: 2,
         isLoadingMore: false,
       ),
       act: (bloc) => bloc.add(SearchQueryChanged(query: '')),
@@ -177,9 +176,7 @@ void main() {
       'emits [loading, success] with matching results',
       build: () {
         final notes = buildNoteList(3);
-        when(
-          () => mockRepo.searchNoteIds('test'),
-        ).thenAnswer((_) async => idsOf(notes));
+        stubSearch('test', notes);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'test')),
@@ -188,29 +185,25 @@ void main() {
           status: SearchStatus.loading,
           query: 'test',
           resultsLength: 0,
-          idsLength: 0,
         ),
         stateMatching(
           status: SearchStatus.success,
           query: 'test',
           resultsLength: 3,
-          idsLength: 3,
           hasMore: false,
-          currentPage: 0,
+          nextOffset: 3,
           isLoadingMore: false,
         ),
       ],
       verify: (_) {
-        verify(() => mockRepo.searchNoteIds('test')).called(1);
+        verify(() => mockRepo.searchNotes('test')).called(1);
       },
     );
 
     blocTest<SearchBloc, SearchState>(
       'emits success with empty results when repository returns nothing',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('none'),
-        ).thenAnswer((_) async => idsOf([]));
+        stubSearch('none', []);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'none')),
@@ -220,9 +213,8 @@ void main() {
           status: SearchStatus.success,
           query: 'none',
           resultsLength: 0,
-          idsLength: 0,
           hasMore: false,
-          currentPage: 0,
+          nextOffset: 0,
         ),
       ],
     );
@@ -230,9 +222,7 @@ void main() {
     blocTest<SearchBloc, SearchState>(
       'trims query before calling repository',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('hello'),
-        ).thenAnswer((_) async => idsOf([]));
+        stubSearch('hello', []);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: '  hello  ')),
@@ -241,7 +231,7 @@ void main() {
         stateMatching(status: SearchStatus.success, query: 'hello'),
       ],
       verify: (_) {
-        verify(() => mockRepo.searchNoteIds('hello')).called(1);
+        verify(() => mockRepo.searchNotes('hello')).called(1);
       },
     );
 
@@ -249,9 +239,7 @@ void main() {
       'sets hasMore=false when results equal pageSize exactly',
       build: () {
         final notes = buildNoteList(Constants.pageSize);
-        when(
-          () => mockRepo.searchNoteIds('exact'),
-        ).thenAnswer((_) async => idsOf(notes));
+        stubSearch('exact', notes);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'exact')),
@@ -260,7 +248,6 @@ void main() {
         stateMatching(
           status: SearchStatus.success,
           resultsLength: Constants.pageSize,
-          idsLength: Constants.pageSize,
           hasMore: false,
         ),
       ],
@@ -270,9 +257,7 @@ void main() {
       'sets hasMore=true when results are exactly pageSize + 1',
       build: () {
         final notes = buildNoteList(Constants.pageSize + 1);
-        when(
-          () => mockRepo.searchNoteIds('plusone'),
-        ).thenAnswer((_) async => idsOf(notes));
+        stubSearch('plusone', notes);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'plusone')),
@@ -281,7 +266,6 @@ void main() {
         stateMatching(
           status: SearchStatus.success,
           resultsLength: Constants.pageSize,
-          idsLength: Constants.pageSize + 1,
           hasMore: true,
         ),
       ],
@@ -291,9 +275,7 @@ void main() {
       'sets hasMore=true when total results exceed pageSize',
       build: () {
         final notes = buildNoteList(Constants.pageSize + 5);
-        when(
-          () => mockRepo.searchNoteIds('query'),
-        ).thenAnswer((_) async => idsOf(notes));
+        stubSearch('query', notes);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'query')),
@@ -302,7 +284,6 @@ void main() {
         stateMatching(
           status: SearchStatus.success,
           resultsLength: Constants.pageSize,
-          idsLength: Constants.pageSize + 5,
           hasMore: true,
         ),
       ],
@@ -312,9 +293,7 @@ void main() {
       'first page contains the first pageSize notes from repository',
       build: () {
         final notes = buildNoteList(Constants.pageSize + 2);
-        when(
-          () => mockRepo.searchNoteIds('ids'),
-        ).thenAnswer((_) async => idsOf(notes));
+        stubSearch('ids', notes);
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'ids')),
@@ -329,51 +308,45 @@ void main() {
     blocTest<SearchBloc, SearchState>(
       'replaces previous search results on a new successful query',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('new'),
-        ).thenAnswer((_) async => idsOf([makeNote(id: 'fresh')]));
+        stubSearch('new', [makeNote(id: 'fresh')]);
         return buildBloc();
       },
       seed: () => SearchState(
         status: SearchStatus.success,
         query: 'old',
         results: buildNoteList(3),
-        resultIds: idsOf(buildNoteList(3)),
         hasMore: false,
-        currentPage: 1,
+        nextOffset: 1,
       ),
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'new')),
       verify: (bloc) {
         expect(bloc.state.results.single.id, 'fresh');
-        expect(bloc.state.resultIds.single, 'fresh');
         expect(bloc.state.query, 'new');
       },
     );
 
     blocTest<SearchBloc, SearchState>(
-      'resets currentPage to 0 on a fresh search',
+      'resets nextOffset to 0 on a fresh search',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('new'),
-        ).thenAnswer((_) async => idsOf([]));
+        stubSearch('new', []);
         return buildBloc();
       },
       seed: () => const SearchState(
         status: SearchStatus.success,
         query: 'old',
-        currentPage: 3,
+        nextOffset: 3,
         hasMore: true,
       ),
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'new')),
-      expect: () => [isA<SearchState>(), stateMatching(currentPage: 0)],
+      expect: () => [isA<SearchState>(), stateMatching(nextOffset: 0)],
     );
 
     blocTest<SearchBloc, SearchState>(
       'emits loading before repository returns',
       build: () {
-        when(() => mockRepo.searchNoteIds('slow')).thenAnswer((_) async {
+        when(() => mockRepo.searchNotes('slow')).thenAnswer((_) async {
           await Future<void>.delayed(const Duration(milliseconds: 50));
-          return idsOf(buildNoteList(1));
+          return SearchPage(notes: buildNoteList(1));
         });
         return buildBloc();
       },
@@ -388,9 +361,7 @@ void main() {
     blocTest<SearchBloc, SearchState>(
       'recovers to success after a previous failure',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('okay'),
-        ).thenAnswer((_) async => idsOf(buildNoteList(2)));
+        stubSearch('okay', buildNoteList(2));
         return buildBloc();
       },
       seed: () =>
@@ -409,9 +380,7 @@ void main() {
     blocTest<SearchBloc, SearchState>(
       'resets isLoadingMore on a fresh search',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('query'),
-        ).thenAnswer((_) async => idsOf([]));
+        stubSearch('query', []);
         return buildBloc();
       },
       seed: () =>
@@ -427,7 +396,7 @@ void main() {
       'resets isLoadingMore when search fails',
       build: () {
         when(
-          () => mockRepo.searchNoteIds('fail'),
+          () => mockRepo.searchNotes('fail'),
         ).thenThrow(Exception('db error'));
         return buildBloc();
       },
@@ -448,7 +417,7 @@ void main() {
       'emits [loading, failure] when repository throws',
       build: () {
         when(
-          () => mockRepo.searchNoteIds('fail'),
+          () => mockRepo.searchNotes('fail'),
         ).thenThrow(Exception('db error'));
         return buildBloc();
       },
@@ -463,7 +432,7 @@ void main() {
       'keeps query from the failed search attempt',
       build: () {
         when(
-          () => mockRepo.searchNoteIds('fail'),
+          () => mockRepo.searchNotes('fail'),
         ).thenThrow(Exception('db error'));
         return buildBloc();
       },
@@ -477,7 +446,7 @@ void main() {
       'preserves stale results from prior success when new search fails',
       build: () {
         when(
-          () => mockRepo.searchNoteIds('fail'),
+          () => mockRepo.searchNotes('fail'),
         ).thenThrow(Exception('db error'));
         return buildBloc();
       },
@@ -485,7 +454,6 @@ void main() {
         status: SearchStatus.success,
         query: 'old',
         results: buildNoteList(4),
-        resultIds: idsOf(buildNoteList(4)),
       ),
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'fail')),
       verify: (bloc) {
@@ -499,13 +467,13 @@ void main() {
       'does not call repository again after failure without a new event',
       build: () {
         when(
-          () => mockRepo.searchNoteIds('fail'),
+          () => mockRepo.searchNotes('fail'),
         ).thenThrow(Exception('db error'));
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'fail')),
       verify: (_) {
-        verify(() => mockRepo.searchNoteIds('fail')).called(1);
+        verify(() => mockRepo.searchNotes('fail')).called(1);
       },
     );
   });
@@ -518,11 +486,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize + 5);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -532,7 +501,7 @@ void main() {
         stateMatching(
           isLoadingMore: false,
           resultsLength: Constants.pageSize + 5,
-          currentPage: 1,
+          nextOffset: Constants.pageSize + 5,
           hasMore: false,
         ),
       ],
@@ -543,11 +512,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize + 3);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -565,11 +535,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize + 3);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -585,11 +556,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize * 3);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -598,7 +570,7 @@ void main() {
         isA<SearchState>(),
         stateMatching(
           resultsLength: Constants.pageSize * 2,
-          currentPage: 1,
+          nextOffset: Constants.pageSize * 2,
           hasMore: true,
         ),
       ],
@@ -609,11 +581,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize * 3);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -624,7 +597,7 @@ void main() {
       },
       verify: (bloc) {
         expect(bloc.state.results.length, Constants.pageSize * 3);
-        expect(bloc.state.currentPage, 2);
+        expect(bloc.state.nextOffset, Constants.pageSize * 3);
         expect(bloc.state.hasMore, isFalse);
         expect(bloc.state.isLoadingMore, isFalse);
       },
@@ -635,11 +608,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize + 1);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: true,
         );
       },
@@ -652,105 +626,88 @@ void main() {
     );
   });
 
-  // ── Page hydration ───────────────────────────────────────────────────────
+  // ── Paging ───────────────────────────────────────────────────────────────
 
-  group('Page hydration', () {
+  group('Paging', () {
+    /// State after the first page of [all] was loaded for 'query'.
+    SearchState firstPageOf(List<NoteMetaData> all) => SearchState(
+      status: SearchStatus.success,
+      query: 'query',
+      results: all.take(Constants.pageSize).toList(),
+      nextOffset: Constants.pageSize,
+      hasMore: true,
+    );
+
     blocTest<SearchBloc, SearchState>(
-      'search hydrates only the first page of matching ids',
+      'a search reads only the first page',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('many'),
-        ).thenAnswer((_) async => idsOf(buildNoteList(1000)));
+        stubSearch('many', buildNoteList(1000));
         return buildBloc();
       },
       act: (bloc) => bloc.add(SearchQueryChanged(query: 'many')),
       verify: (bloc) {
-        final requested =
-            verify(
-                  () => mockRepo.getNotesMetaData(captureAny()),
-                ).captured.single
-                as List<String>;
-        expect(requested, idsOf(buildNoteList(Constants.pageSize)));
-        expect(bloc.state.resultIds, hasLength(1000));
+        verify(() => mockRepo.searchNotes('many')).called(1);
         expect(bloc.state.results, hasLength(Constants.pageSize));
-      },
-    );
-
-    blocTest<SearchBloc, SearchState>(
-      'load more hydrates exactly the next page of ids',
-      build: buildBloc,
-      seed: () {
-        final all = buildNoteList(Constants.pageSize * 3);
-        return SearchState(
-          status: SearchStatus.success,
-          query: 'query',
-          results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
-          hasMore: true,
-        );
-      },
-      act: (bloc) => bloc.add(LoadMoreSearchResults()),
-      verify: (_) {
-        final requested =
-            verify(
-                  () => mockRepo.getNotesMetaData(captureAny()),
-                ).captured.single
-                as List<String>;
-        expect(requested.first, 'note_${Constants.pageSize}');
-        expect(requested.last, 'note_${Constants.pageSize * 2 - 1}');
-      },
-    );
-
-    blocTest<SearchBloc, SearchState>(
-      'counts pages by ids so missing notes do not shift later pages',
-      build: () {
-        // Every note in the second page is missing from the database
-        when(
-          () => mockRepo.getNotesMetaData(any()),
-        ).thenAnswer((_) async => []);
-        return buildBloc();
-      },
-      seed: () {
-        final all = buildNoteList(Constants.pageSize * 3);
-        return SearchState(
-          status: SearchStatus.success,
-          query: 'query',
-          results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
-          hasMore: true,
-        );
-      },
-      act: (bloc) => bloc.add(LoadMoreSearchResults()),
-      verify: (bloc) {
-        expect(bloc.state.results, hasLength(Constants.pageSize));
-        expect(bloc.state.currentPage, 1);
         expect(bloc.state.hasMore, isTrue);
       },
     );
 
     blocTest<SearchBloc, SearchState>(
-      'drops a load-more page that resolves after a new search started',
+      'load more reads only the next page',
       build: () {
-        final pendingPage = Completer<List<NoteMetaData>>();
+        stubSearch('query', buildNoteList(Constants.pageSize * 3));
+        return buildBloc();
+      },
+      seed: () => firstPageOf(buildNoteList(Constants.pageSize * 3)),
+      act: (bloc) => bloc.add(LoadMoreSearchResults()),
+      verify: (_) {
+        verify(
+          () => mockRepo.searchNotes('query', offset: Constants.pageSize),
+        ).called(1);
+        verifyNever(() => mockRepo.searchNotes('query'));
+      },
+    );
+
+    blocTest<SearchBloc, SearchState>(
+      'does not repeat a note that moved into the next page',
+      build: () {
         when(
-          () => mockRepo.getNotesMetaData(any(that: isNotEmpty)),
-        ).thenAnswer((_) => pendingPage.future);
-        when(() => mockRepo.searchNoteIds('next')).thenAnswer((_) async {
-          pendingPage.complete([makeNote(id: 'stale')]);
-          return [];
+          () => mockRepo.searchNotes('query', offset: Constants.pageSize),
+        ).thenAnswer(
+          (_) async => SearchPage(
+            notes: [
+              makeNote(id: 'note_0'),
+              makeNote(id: 'new'),
+            ],
+          ),
+        );
+        return buildBloc();
+      },
+      seed: () => firstPageOf(buildNoteList(Constants.pageSize)),
+      act: (bloc) => bloc.add(LoadMoreSearchResults()),
+      verify: (bloc) {
+        final ids = idsOf(bloc.state.results);
+        expect(ids.where((id) => id == 'note_0'), hasLength(1));
+        expect(ids.last, 'new');
+        // Both were read, so the next page starts after both.
+        expect(bloc.state.nextOffset, Constants.pageSize + 2);
+      },
+    );
+
+    blocTest<SearchBloc, SearchState>(
+      'drops a page that arrives after a new search started',
+      build: () {
+        final latePage = Completer<SearchPage>();
+        when(
+          () => mockRepo.searchNotes('query', offset: Constants.pageSize),
+        ).thenAnswer((_) => latePage.future);
+        when(() => mockRepo.searchNotes('next')).thenAnswer((_) async {
+          latePage.complete(SearchPage(notes: [makeNote(id: 'stale')]));
+          return const SearchPage();
         });
         return buildBloc();
       },
-      seed: () {
-        final all = buildNoteList(Constants.pageSize * 2);
-        return SearchState(
-          status: SearchStatus.success,
-          query: 'query',
-          results: all.take(Constants.pageSize).toList(),
-          resultIds: idsOf(all),
-          hasMore: true,
-        );
-      },
+      seed: () => firstPageOf(buildNoteList(Constants.pageSize)),
       act: (bloc) async {
         bloc.add(LoadMoreSearchResults());
         await bloc.stream.firstWhere((s) => s.isLoadingMore);
@@ -764,38 +721,33 @@ void main() {
           'has no stale results',
         ),
       ),
-      verify: (bloc) {
-        expect(bloc.state.query, 'next');
-      },
+      verify: (bloc) => expect(bloc.state.query, 'next'),
     );
-  });
 
-  // ── LoadMoreSearchResults – empty batch ──────────────────────────────────
-
-  group('LoadMoreSearchResults – empty batch', () {
     blocTest<SearchBloc, SearchState>(
-      'sets hasMore=false without loading when no ids remain',
+      'does not load more while a new search is running',
       build: buildBloc,
-      seed: () {
-        final all = buildNoteList(Constants.pageSize);
-        return SearchState(
-          status: SearchStatus.success,
-          query: 'query',
-          results: all,
-          resultIds: idsOf(all),
-          hasMore: true,
-        );
-      },
+      seed: () => firstPageOf(
+        buildNoteList(Constants.pageSize),
+      ).copyWith(status: SearchStatus.loading, query: 'next'),
       act: (bloc) => bloc.add(LoadMoreSearchResults()),
-      expect: () => [
-        stateMatching(
-          isLoadingMore: false,
-          hasMore: false,
-          resultsLength: Constants.pageSize,
-        ),
-      ],
-      verify: (_) {
-        verifyNever(() => mockRepo.getNotesMetaData(any()));
+      expect: () => [],
+    );
+
+    blocTest<SearchBloc, SearchState>(
+      'a failed page keeps the results and can be retried',
+      build: () {
+        when(
+          () => mockRepo.searchNotes('query', offset: Constants.pageSize),
+        ).thenThrow(Exception('db error'));
+        return buildBloc();
+      },
+      seed: () => firstPageOf(buildNoteList(Constants.pageSize)),
+      act: (bloc) => bloc.add(LoadMoreSearchResults()),
+      verify: (bloc) {
+        expect(bloc.state.results, hasLength(Constants.pageSize));
+        expect(bloc.state.isLoadingMore, isFalse);
+        expect(bloc.state.hasMore, isTrue);
       },
     );
   });
@@ -817,7 +769,6 @@ void main() {
         status: SearchStatus.success,
         query: 'query',
         results: buildNoteList(3),
-        resultIds: idsOf(buildNoteList(3)),
         hasMore: false,
       ),
       act: (bloc) => bloc.add(LoadMoreSearchResults()),
@@ -831,7 +782,6 @@ void main() {
         status: SearchStatus.success,
         query: 'query',
         results: buildNoteList(Constants.pageSize + 5),
-        resultIds: idsOf(buildNoteList(Constants.pageSize + 5)),
         hasMore: true,
         isLoadingMore: true,
       ),
@@ -844,11 +794,12 @@ void main() {
       build: buildBloc,
       seed: () {
         final all = buildNoteList(Constants.pageSize + 2);
+        stubSearch('query', all);
         return SearchState(
           status: SearchStatus.success,
           query: 'query',
           results: all,
-          resultIds: idsOf(all),
+          nextOffset: Constants.pageSize,
           hasMore: false,
         );
       },
@@ -867,9 +818,8 @@ void main() {
         status: SearchStatus.success,
         query: 'test',
         results: buildNoteList(5),
-        resultIds: idsOf(buildNoteList(5)),
         hasMore: true,
-        currentPage: 1,
+        nextOffset: 1,
       ),
       act: (bloc) => bloc.add(ClearSearch()),
       expect: () => [const SearchState()],
@@ -900,7 +850,6 @@ void main() {
         status: SearchStatus.success,
         query: 'query',
         results: buildNoteList(25),
-        resultIds: idsOf(buildNoteList(25)),
         hasMore: true,
         isLoadingMore: true,
       ),
@@ -929,9 +878,7 @@ void main() {
       'search → load more → clear returns to initial',
       build: () {
         final all = buildNoteList(Constants.pageSize + 2);
-        when(
-          () => mockRepo.searchNoteIds('flow'),
-        ).thenAnswer((_) async => idsOf(all));
+        stubSearch('flow', all);
         return buildBloc();
       },
       act: (bloc) async {
@@ -951,9 +898,7 @@ void main() {
     blocTest<SearchBloc, SearchState>(
       'search → clear → empty query keeps initial state',
       build: () {
-        when(
-          () => mockRepo.searchNoteIds('abc'),
-        ).thenAnswer((_) async => idsOf(buildNoteList(1)));
+        stubSearch('abc', buildNoteList(1));
         return buildBloc();
       },
       act: (bloc) async {
@@ -979,10 +924,9 @@ void main() {
       const state = SearchState();
       expect(state.status, SearchStatus.initial);
       expect(state.results, isEmpty);
-      expect(state.resultIds, isEmpty);
       expect(state.query, isEmpty);
       expect(state.hasMore, isFalse);
-      expect(state.currentPage, 0);
+      expect(state.nextOffset, 0);
       expect(state.isLoadingMore, isFalse);
     });
 
@@ -1000,10 +944,9 @@ void main() {
         SearchStatus.loading,
       );
       expect(original.copyWith(results: [note]).results, [note]);
-      expect(original.copyWith(resultIds: [note.id]).resultIds, [note.id]);
       expect(original.copyWith(query: 'query').query, 'query');
       expect(original.copyWith(hasMore: true).hasMore, isTrue);
-      expect(original.copyWith(currentPage: 2).currentPage, 2);
+      expect(original.copyWith(nextOffset: 2).nextOffset, 2);
       expect(original.copyWith(isLoadingMore: true).isLoadingMore, isTrue);
     });
 
@@ -1011,12 +954,12 @@ void main() {
       const original = SearchState(
         status: SearchStatus.success,
         query: 'keep',
-        currentPage: 2,
+        nextOffset: 2,
       );
       final copy = original.copyWith(hasMore: true);
       expect(copy.status, SearchStatus.success);
       expect(copy.query, 'keep');
-      expect(copy.currentPage, 2);
+      expect(copy.nextOffset, 2);
       expect(copy.hasMore, isTrue);
     });
 
@@ -1038,12 +981,6 @@ void main() {
       expect(a, isNot(equals(b)));
     });
 
-    test('states differ when resultIds differ', () {
-      const a = SearchState(resultIds: ['1']);
-      const b = SearchState(resultIds: ['2']);
-      expect(a, isNot(equals(b)));
-    });
-
     test('states differ when query differs', () {
       const a = SearchState(query: 'abc');
       const b = SearchState(query: 'b');
@@ -1056,9 +993,9 @@ void main() {
       expect(a, isNot(equals(b)));
     });
 
-    test('states differ when currentPage differs', () {
-      const a = SearchState(currentPage: 0);
-      const b = SearchState(currentPage: 1);
+    test('states differ when nextOffset differs', () {
+      const a = SearchState(nextOffset: 0);
+      const b = SearchState(nextOffset: 1);
       expect(a, isNot(equals(b)));
     });
 
@@ -1073,13 +1010,12 @@ void main() {
       final state = SearchState(
         status: SearchStatus.success,
         results: [note],
-        resultIds: idsOf([note]),
         query: 'query',
         hasMore: true,
-        currentPage: 1,
+        nextOffset: 1,
         isLoadingMore: true,
       );
-      expect(state.props.length, 7);
+      expect(state.props.length, 6);
     });
   });
 
@@ -1090,9 +1026,7 @@ void main() {
       final removals = StreamController<Set<String>>.broadcast();
       when(() => mockRepo.noteRemovals).thenAnswer((_) => removals.stream);
       final notes = buildNoteList(3);
-      when(
-        () => mockRepo.searchNoteIds(any()),
-      ).thenAnswer((_) async => idsOf(notes));
+      stubSearch('note', notes);
 
       final bloc = buildBloc();
       bloc.add(SearchQueryChanged(query: 'note'));
@@ -1101,7 +1035,8 @@ void main() {
       removals.add({'note_1'});
       final s = await bloc.stream.first;
       expect(idsOf(s.results), ['note_0', 'note_2']);
-      expect(s.resultIds, ['note_0', 'note_2']);
+      // The next page starts one place earlier.
+      expect(s.nextOffset, 2);
 
       await bloc.close();
       await removals.close();
@@ -1110,9 +1045,9 @@ void main() {
     test('filters a note removed while the search is in flight', () async {
       final removals = StreamController<Set<String>>.broadcast();
       when(() => mockRepo.noteRemovals).thenAnswer((_) => removals.stream);
-      final searchDone = Completer<List<String>>();
+      final searchDone = Completer<SearchPage>();
       when(
-        () => mockRepo.searchNoteIds(any()),
+        () => mockRepo.searchNotes(any()),
       ).thenAnswer((_) => searchDone.future);
 
       final bloc = buildBloc();
@@ -1121,7 +1056,7 @@ void main() {
 
       removals.add({'note_1'});
       await Future<void>.delayed(Duration.zero);
-      searchDone.complete(idsOf(buildNoteList(3)));
+      searchDone.complete(SearchPage(notes: buildNoteList(3)));
 
       final s = await bloc.stream.firstWhere(
         (s) => s.status == SearchStatus.success,

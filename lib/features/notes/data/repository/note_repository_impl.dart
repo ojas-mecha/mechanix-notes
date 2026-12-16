@@ -5,6 +5,7 @@ import 'package:mechanix_notes/core/utils/app_logger.dart';
 import 'package:mechanix_notes/core/utils/helper.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_metadata.dart';
 import 'package:mechanix_notes/features/notes/data/models/note_model.dart';
+import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/repository/note_repository.dart';
 import 'package:mechanix_notes/features/notes/data/services/indexing_service.dart';
 import 'package:mechanix_notes/features/notes/data/services/note_file_storage.dart';
@@ -45,10 +46,6 @@ class NoteRepositoryImpl extends NoteRepository {
   /// read and write the same Tantivy index.
   static final StreamController<_NoteChange> _changes =
       StreamController<_NoteChange>.broadcast();
-
-  /// Metadata from the last search, so paging through results does not hit
-  /// the index once per id.
-  Map<String, NoteMetaData> _searchMeta = const {};
 
   /// Fires when a note file is renamed by the app or externally. Shared by
   /// all instances for the same reason as [_changes].
@@ -353,36 +350,13 @@ class NoteRepositoryImpl extends NoteRepository {
   }
 
   @override
-  Future<List<String>> searchNoteIds(String query) async {
+  Future<SearchPage> searchNotes(String query, {int offset = 0}) async {
     try {
       await ensureStoreConnected();
-      final results = await _indexingService.search(query);
-      _searchMeta = {for (final n in results) n.id: n};
-      return results.map((n) => n.id).toList();
+      return await _indexingService.search(query, offset: offset);
     } catch (e) {
       AppLogger.e('Failed to search notes: $e');
-      return [];
-    }
-  }
-
-  @override
-  Future<List<NoteMetaData>> getNotesMetaData(List<String> ids) async {
-    if (ids.isEmpty) return [];
-    try {
-      await ensureStoreConnected();
-      // Keep the caller's order (search relevance). Results from the last
-      // search already carry their metadata; only fall back to the index for
-      // ids that did not come from it.
-      final result = <NoteMetaData>[];
-      for (final id in ids) {
-        final meta =
-            _searchMeta[id] ?? await _indexingService.getNoteMetaData(id);
-        if (meta != null) result.add(meta);
-      }
-      return result;
-    } catch (e) {
-      AppLogger.e('Failed to load notes metadata: $e');
-      return [];
+      return const SearchPage();
     }
   }
 
