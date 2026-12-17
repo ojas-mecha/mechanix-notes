@@ -387,7 +387,11 @@ class EditorBloc extends Bloc<EditorEvent, EditorState> {
     );
 
     if (!current.isNewNote) {
-      await _repository.togglePinNote(current.noteId);
+      final isPinned = await _repository.togglePinNote(current.noteId);
+      final latest = state;
+      if (isPinned != nextPinned && latest is EditorLoaded) {
+        emit(latest.copyWith(isPinned: isPinned, lastSavedIsPinned: isPinned));
+      }
     }
   }
 

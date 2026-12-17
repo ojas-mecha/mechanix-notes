@@ -40,10 +40,9 @@ typedef RepositoryBuilder =
 /// it, so tests never see each other's notes.
 ///
 /// The search index always lives under `$HOME/.config/mechanix_apps/notes`
-/// and cannot be redirected. Resetting it removes every indexed note,
-/// including pin state, which is stored only there. Run the suite with a
-/// throwaway HOME (see README), or set `MECHANIX_NOTES_IT_ALLOW_REAL_HOME=1`
-/// to accept losing that state.
+/// and cannot be redirected. Resetting it removes every indexed note, so the
+/// app has to index your real notes again. Run the suite with a throwaway HOME
+/// (see README), or set `MECHANIX_NOTES_IT_ALLOW_REAL_HOME=1` to accept that.
 class NotesTestApp {
   NotesTestApp._(this.tester, this.notesDir, this.repository);
 
@@ -63,8 +62,8 @@ class NotesTestApp {
     if (home.startsWith(tmp) || home.startsWith('/tmp/')) return;
     fail(
       'Integration tests reset the notes search index under '
-      '\$HOME/.config/mechanix_apps/notes, which would delete the pin state '
-      'of your real notes. Run them with a temporary HOME, e.g.\n'
+      '\$HOME/.config/mechanix_apps/notes, so the app would have to index '
+      'your real notes again. Run them with a temporary HOME, e.g.\n'
       '  PUB_CACHE=~/.pub-cache RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo '
       'HOME=\$(mktemp -d) flutter-elinux test <file> -d elinux-x11\n'
       'or set $_allowRealHomeVar=1 to run against your real HOME anyway.',
@@ -148,7 +147,7 @@ class NotesTestApp {
       notesWatcher: NotesWatcher(notesDirectory: unwatched),
     );
     try {
-      final indexed = await repo.getNotes(0, 1 << 20);
+      final indexed = await repo.getNotes(0, 100000);
       if (indexed.isNotEmpty) {
         await repo.deleteNotes(indexed.map((n) => n.id).toList());
       }

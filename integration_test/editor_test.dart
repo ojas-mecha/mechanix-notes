@@ -344,6 +344,7 @@ void main() {
     testWidgets('the mode toggle swaps the buttons shown', (tester) async {
       final app = await NotesTestApp.launch(tester);
       await app.createNote();
+      await app.openToolbar();
 
       const textButtons = [
         NotesTestApp.h1Button,

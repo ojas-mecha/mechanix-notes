@@ -38,14 +38,6 @@ class NotesIndex {
           fast: false,
         ),
         FieldDef(
-          name: 'is_pinned',
-          kind: FieldKind.bool,
-          stored: true,
-          indexed: false,
-          tokenized: false,
-          fast: false,
-        ),
-        FieldDef(
           name: 'updated_at',
           kind: FieldKind.i64,
           stored: true,

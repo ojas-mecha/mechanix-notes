@@ -32,7 +32,6 @@ void main() {
       expect(map['preview_text'], 'pack the passport');
       expect(map['content'], contains('pack the passport'));
       expect(map['content'], isNot(contains('#')));
-      expect(map['is_pinned'], isFalse);
       expect(map['updated_at'], updated.millisecondsSinceEpoch);
     });
 
@@ -43,10 +42,10 @@ void main() {
       expect(schemaFields, containsAll(map.keys));
     });
 
-    test('maps is_pinned true when note is pinned', () {
+    test('leaves the pin out: it is not stored in the index', () {
       final map = service.noteModelToMap(note(isPinned: true));
 
-      expect(map['is_pinned'], isTrue);
+      expect(map.keys, isNot(contains('is_pinned')));
     });
 
     test('strips markdown tokens but keeps the words', () {
@@ -118,14 +117,11 @@ void main() {
 
   group('IndexingService.mapToMetaData', () {
     test('round-trips a note through its index map', () {
-      final meta = service.mapToMetaData(
-        service.noteModelToMap(note(isPinned: true)),
-      );
+      final meta = service.mapToMetaData(service.noteModelToMap(note()));
 
       expect(meta.id, 'Trip.md');
       expect(meta.title, 'Trip');
       expect(meta.previewText, 'pack the passport');
-      expect(meta.isPinned, isTrue);
       expect(meta.updatedAt, updated);
       expect(meta.snippet, isNull);
     });

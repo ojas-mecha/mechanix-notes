@@ -10,6 +10,7 @@ import 'package:mechanix_notes/features/notes/data/repository/note_repository.da
 import 'package:mechanix_notes/features/notes/data/services/indexing_service.dart';
 import 'package:mechanix_notes/features/notes/data/services/note_file_storage.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_watcher.dart';
+import 'package:mechanix_notes/features/notes/data/services/pin_storage.dart';
 
 /// What changed in the index, so [NoteRepositoryImpl.watchNotes] can patch
 /// its in-memory list instead of re-reading every note on each save.
@@ -30,6 +31,12 @@ final class _NoteRemoved extends _NoteChange {
   _NoteRemoved(this.ids);
 }
 
+final class _NotePinChanged extends _NoteChange {
+  final String id;
+  final bool isPinned;
+  _NotePinChanged(this.id, this.isPinned);
+}
+
 /// Many notes may have changed (disk sync, index rebuild): reload everything.
 final class _NotesReset extends _NoteChange {}
 
@@ -37,6 +44,7 @@ class NoteRepositoryImpl extends NoteRepository {
   final IndexingService _indexingService;
   final NoteFileStorage _fileStorage;
   final NotesWatcher _notesWatcher;
+  final PinStorage _pins;
 
   StreamSubscription<NotesWatcherEvent>? _watcherSub;
   Future<void> _watcherQueue = Future.value();
@@ -70,7 +78,13 @@ class NoteRepositoryImpl extends NoteRepository {
            notesWatcher ??
            NotesWatcher(
              notesDirectory: (fileStorage ?? NoteFileStorage()).directory,
-           );
+           ),
+       _pins = PinStorage(
+         notesDirectory: (fileStorage ?? NoteFileStorage()).directory,
+       );
+
+  NoteMetaData _withPin(NoteMetaData note) =>
+      note.copyWith(isPinned: _pins.isPinned(note.id));
 
   Future<void> ensureStoreConnected() async {
     try {
@@ -85,6 +99,7 @@ class NoteRepositoryImpl extends NoteRepository {
       AppLogger.e('Failed to initialize note file directory: $e');
     }
 
+    await _pins.load();
     _startWatcher();
   }
 
@@ -119,15 +134,12 @@ class NoteRepositoryImpl extends NoteRepository {
             fallbackTitle,
           );
 
-          final existing = await _indexingService.getDocument(event.fileName);
-
           final note = NoteModel(
             id: event.fileName,
             title: title,
             content: rawContent,
             previewText: previewText,
             fileName: event.fileName,
-            isPinned: existing?.isPinned ?? false,
             updatedAt: stat.modified,
           );
 
@@ -135,18 +147,16 @@ class NoteRepositoryImpl extends NoteRepository {
           _notifyUpserted(note);
 
         case NotesWatcherEventType.delete:
+          // The pin stays until the next disk sync: some programs save a file
+          // by deleting and re-creating it.
           await _indexingService.deleteNotesBatch([event.fileName]);
           _notifyRemoved([event.fileName]);
 
         case NotesWatcherEventType.move:
           final oldName = event.oldFileName;
           final newName = event.fileName;
-          final priorDoc =
-              (oldName != null
-                  ? await _indexingService.getDocument(oldName)
-                  : null) ??
-              await _indexingService.getDocument(newName);
           if (oldName != null) {
+            await _pins.rename(oldName, newName);
             await _indexingService.deleteNotesBatch([oldName]);
           }
 
@@ -168,7 +178,6 @@ class NoteRepositoryImpl extends NoteRepository {
               content: rawContent,
               previewText: previewText,
               fileName: newName,
-              isPinned: priorDoc?.isPinned ?? false,
               updatedAt: stat.modified,
             );
             await _indexingService.upsertNote(note);
@@ -198,7 +207,7 @@ class NoteRepositoryImpl extends NoteRepository {
       AppLogger.i(
         "Fetched notes page (skip: $skip, take: $take) → page size: ${notes.length}",
       );
-      return notes;
+      return notes.map(_withPin).toList();
     } catch (e) {
       AppLogger.e('Failed to fetch notes: $e');
       return [];
@@ -208,7 +217,8 @@ class NoteRepositoryImpl extends NoteRepository {
   Future<NoteMetaData?> getNoteMetaData(String id) async {
     try {
       await ensureStoreConnected();
-      return await _indexingService.getNoteMetaData(id);
+      final note = await _indexingService.getNoteMetaData(id);
+      return note == null ? null : _withPin(note);
     } catch (e) {
       AppLogger.e('Failed to fetch note metadata by id: $e');
       return null;
@@ -254,7 +264,7 @@ class NoteRepositoryImpl extends NoteRepository {
         content: markdown,
         previewText: doc?.previewText ?? '',
         fileName: id,
-        isPinned: doc?.isPinned ?? false,
+        isPinned: _pins.isPinned(id),
         updatedAt: fileModified,
       );
 
@@ -276,6 +286,7 @@ class NoteRepositoryImpl extends NoteRepository {
         await _fileStorage.deleteNoteFile(id);
       }
 
+      await _pins.remove(ids);
       await _indexingService.deleteNotesBatch(ids);
       _notifyRemoved(ids);
       AppLogger.i('NoteRepository: deleteNotes(${ids.length})');
@@ -312,7 +323,11 @@ class NoteRepositoryImpl extends NoteRepository {
             );
 
       final isRename = !isNew && previousFileName != savedFileName;
+      // Only a new note takes its pin from [note]: for an existing one the
+      // editor's copy may be out of date.
+      if (isNew) await _pins.setPinned(savedFileName, note.isPinned);
       if (isRename) {
+        await _pins.rename(previousFileName, savedFileName);
         await _indexingService.deleteNotesBatch(
           {previousFileName, note.id}.toList(),
         );
@@ -353,6 +368,7 @@ class NoteRepositoryImpl extends NoteRepository {
   Future<SearchPage> searchNotes(String query, {int offset = 0}) async {
     try {
       await ensureStoreConnected();
+      // Results do not show pins, so they are not looked up here.
       return await _indexingService.search(query, offset: offset);
     } catch (e) {
       AppLogger.e('Failed to search notes: $e');
@@ -364,18 +380,14 @@ class NoteRepositoryImpl extends NoteRepository {
   Future<bool> togglePinNote(String id) async {
     try {
       await ensureStoreConnected();
-      final result = await _indexingService.togglePin(id);
-      final meta = await _indexingService.getNoteMetaData(id);
-      if (meta != null) {
-        _changes.add(_NoteUpserted(meta));
-      } else {
-        _changes.add(_NotesReset());
-      }
-      AppLogger.i('NoteRepository: togglePinNote($id) → $result');
-      return result;
+      if (!await _fileStorage.noteFileExists(id)) return false;
+      final isPinned = await _pins.toggle(id);
+      _changes.add(_NotePinChanged(id, isPinned));
+      AppLogger.i('NoteRepository: togglePinNote($id) → $isPinned');
+      return isPinned;
     } catch (e) {
       AppLogger.e('NoteRepository: togglePinNote failed: $e');
-      return false;
+      return _pins.isPinned(id);
     }
   }
 
@@ -407,6 +419,7 @@ class NoteRepositoryImpl extends NoteRepository {
           }
           return;
         }
+        await _pins.load();
         // Cancelled while initializing: don't subscribe to anything.
         if (cancelled) return;
 
@@ -428,6 +441,9 @@ class NoteRepositoryImpl extends NoteRepository {
               cache[meta.id] = meta;
             case _NoteRemoved(:final ids):
               ids.forEach(cache.remove);
+            case _NotePinChanged(:final id, :final isPinned):
+              final note = cache[id];
+              if (note != null) cache[id] = note.copyWith(isPinned: isPinned);
             case _NotesReset():
               break;
           }
@@ -459,7 +475,7 @@ class NoteRepositoryImpl extends NoteRepository {
               final all = await _getAllNotes();
               cache
                 ..clear()
-                ..addEntries(all.map((m) => MapEntry(m.id, m)));
+                ..addEntries(all.map((m) => MapEntry(m.id, _withPin(m))));
               loaded = true;
               // Changes that arrived during the read are applied on top, in
               // order, so the newest state wins.
@@ -526,7 +542,7 @@ class NoteRepositoryImpl extends NoteRepository {
   void _notifyUpserted(NoteModel note, {Iterable<String> replaces = const []}) {
     _changes.add(
       _NoteUpserted(
-        IndexingService.noteModelToMetaData(note),
+        _withPin(IndexingService.noteModelToMetaData(note)),
         replaces: replaces.where((id) => id != note.id).toSet(),
       ),
     );
@@ -559,6 +575,8 @@ class NoteRepositoryImpl extends NoteRepository {
       // concurrently while listing are never falsely flagged as ghosts.
       final indexedDocs = await _indexingService.getAllMetadata();
       final docsById = {for (final d in indexedDocs) d.id: d};
+      // Likewise, so a note pinned meanwhile does not lose its pin.
+      final pinnedBefore = _pins.pinnedIds;
 
       final entities = await dir.list().toList();
       final discoveredNoteIds = <String>{};
@@ -603,7 +621,6 @@ class NoteRepositoryImpl extends NoteRepository {
               previewText: previewText,
               fileName: fileName,
               updatedAt: fileStat.modified,
-              isPinned: existingDoc?.isPinned ?? false,
             );
 
             notesToUpsert.add(note);
@@ -639,6 +656,8 @@ class NoteRepositoryImpl extends NoteRepository {
       } catch (e) {
         AppLogger.e('NoteRepository: Failed to purge ghost notes: $e');
       }
+
+      await _pins.remove(pinnedBefore.difference(discoveredNoteIds));
 
       if (updatedCount > 0) _changes.add(_NotesReset());
       return updatedCount;

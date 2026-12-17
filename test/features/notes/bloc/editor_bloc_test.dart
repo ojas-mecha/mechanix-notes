@@ -1486,6 +1486,24 @@ void main() {
     );
 
     blocTest<EditorBloc, EditorState>(
+      'shows the old pin state again when the new one could not be saved',
+      build: buildBloc,
+      setUp: () {
+        when(
+          () => repository.togglePinNote(kTestNoteId),
+        ).thenAnswer((_) async => false);
+      },
+      seed: () => const EditorLoaded(noteId: kTestNoteId, title: kTestTitle),
+      act: (bloc) => bloc.add(EditorPinToggled()),
+      expect: () => [
+        isA<EditorLoaded>().having((s) => s.isPinned, 'isPinned', true),
+        isA<EditorLoaded>()
+            .having((s) => s.isPinned, 'isPinned', false)
+            .having((s) => s.lastSavedIsPinned, 'lastSavedIsPinned', false),
+      ],
+    );
+
+    blocTest<EditorBloc, EditorState>(
       'toggles isPinned for new note without calling togglePinNote immediately',
       build: buildBloc,
       seed: () => const EditorLoaded(

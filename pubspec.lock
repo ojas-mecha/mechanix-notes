@@ -301,7 +301,7 @@ packages:
     description:
       path: "."
       ref: "feat/generic-index"
-      resolved-ref: "2c6aaaf44f2ff3e9257431821fc5c48f4e2c4eec"
+      resolved-ref: "506c33ee9f8969b7e84b4228e3fa5b709c304139"
       url: "https://github.com/ojas-mecha/flutter_tantivy.git"
     source: git
     version: "2026.10.17"

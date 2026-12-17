@@ -12,6 +12,8 @@ import 'package:mechanix_notes/features/notes/data/models/search_page.dart';
 import 'package:mechanix_notes/features/notes/data/services/notes_index.dart';
 
 class IndexingService {
+  static const _metaDataFields = ['id', 'title', 'preview_text', 'updated_at'];
+
   Future<void>? _initFuture;
   bool _initialized = false;
   tantivy.TantivyIndex? _index;
@@ -60,7 +62,6 @@ class IndexingService {
       'title': note.title,
       'preview_text': note.previewText,
       'content': markdownToPlainText(note.content),
-      'is_pinned': note.isPinned,
       'updated_at': updatedAtMs,
     };
   }
@@ -76,7 +77,6 @@ class IndexingService {
       title: map['title'] as String? ?? '',
       previewText: map['preview_text'] as String? ?? '',
       updatedAt: DateTime.fromMillisecondsSinceEpoch(updatedAtMs),
-      isPinned: map['is_pinned'] as bool? ?? false,
     );
   }
 
@@ -148,6 +148,7 @@ class IndexingService {
         descending: true,
         offset: skip,
         limit: take,
+        select: _metaDataFields,
       );
       return maps.map(mapToMetaData).toList();
     } catch (e) {
@@ -159,7 +160,7 @@ class IndexingService {
   Future<NoteMetaData?> getDocument(String id) async {
     if (!_initialized || _index == null) return null;
     try {
-      final map = await _index!.getMap(id);
+      final map = await _index!.getMap(id, select: _metaDataFields);
       return map != null ? mapToMetaData(map) : null;
     } catch (e) {
       AppLogger.e('[IndexingService] getDocument failed ($id): $e');
@@ -177,26 +178,6 @@ class IndexingService {
       return doc.title;
     }
     return null;
-  }
-
-  Future<bool> togglePin(String id) async {
-    try {
-      if (!_initialized || _index == null) {
-        await initialize();
-      }
-      final map = await _index!.getMap(id);
-      if (map == null) return false;
-
-      final currentPinned = map['is_pinned'] as bool? ?? false;
-      final newPinned = !currentPinned;
-      map['is_pinned'] = newPinned;
-
-      await _index!.upsertMaps([map], commit: true);
-      return newPinned;
-    } catch (e) {
-      AppLogger.e('[IndexingService] togglePin failed ($id): $e');
-      return false;
-    }
   }
 
   Future<SearchPage> search(

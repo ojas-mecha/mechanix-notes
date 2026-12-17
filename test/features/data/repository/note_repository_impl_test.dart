@@ -10,6 +10,7 @@ import 'package:mechanix_notes/features/notes/data/repository/note_repository.da
 import 'package:mechanix_notes/features/notes/data/repository/note_repository_impl.dart';
 import 'package:mechanix_notes/features/notes/data/services/indexing_service.dart';
 import 'package:mechanix_notes/features/notes/data/services/note_file_storage.dart';
+import 'package:mechanix_notes/features/notes/data/services/pin_storage.dart';
 import 'package:mocktail/mocktail.dart';
 
 // ---------------------------------------------------------------------------
@@ -134,6 +135,19 @@ void main() {
     ).thenAnswer((_) async => []);
   });
 
+  Future<void> pinOnDisk(List<String> ids) async {
+    final pins = PinStorage(notesDirectory: tempDir);
+    for (final id in ids) {
+      await pins.toggle(id);
+    }
+  }
+
+  Future<Set<String>> pinsOnDisk() async {
+    final pins = PinStorage(notesDirectory: tempDir);
+    await pins.load();
+    return pins.pinnedIds;
+  }
+
   tearDown(() async {
     await repository.close();
     if (tempDir.existsSync()) {
@@ -157,13 +171,11 @@ void main() {
         ),
       ).thenAnswer((_) async => [note1]);
 
-      final emissions = <List<NoteMetaData>>[];
-      final sub = repository.watchNotes().listen(emissions.add);
+      final lists = StreamIterator(repository.watchNotes());
 
       try {
-        await pumpEventQueue();
-        expect(emissions.length, 1);
-        expect(emissions.first.first.id, '1');
+        expect(await lists.moveNext(), isTrue);
+        expect(lists.current.first.id, '1');
 
         when(
           () => mockIndexingService.getNotes(
@@ -173,12 +185,11 @@ void main() {
         ).thenAnswer((_) async => [note1, note2]);
 
         await repository.upsertNote(_makeNote(id: '2', title: 'Note 2'));
-        await pumpEventQueue();
 
-        expect(emissions.length, 2);
-        expect(emissions.last.length, 2);
+        expect(await lists.moveNext(), isTrue);
+        expect(lists.current.length, 2);
       } finally {
-        await sub.cancel();
+        await lists.cancel();
       }
     });
 
@@ -199,37 +210,34 @@ void main() {
         ],
       );
 
-      final emissions = <List<NoteMetaData>>[];
-      final sub = repository.watchNotes().listen(emissions.add);
-      List<String> ids() => emissions.last.map((n) => n.id).toList();
+      final lists = StreamIterator(repository.watchNotes());
+      List<String> ids() => lists.current.map((n) => n.id).toList();
 
       try {
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
         expect(ids(), ['Old.md']);
 
         // New note: appears at the top (most recently updated).
         final created = await repository.upsertNote(
           _makeNote(id: 'uuid-1', title: 'Fresh')..content = '# Fresh',
         );
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
         expect(created, 'Fresh.md');
         expect(ids(), ['Fresh.md', 'Old.md']);
 
         // Title change renames the file: one emission, entry replaced.
-        final before = emissions.length;
         await repository.upsertNote(
           _makeNote(id: 'Fresh.md', title: 'Renamed', fileName: 'Fresh.md')
             ..content = '# Renamed',
         );
-        await pumpEventQueue();
-        expect(emissions.length, before + 1);
+        expect(await lists.moveNext(), isTrue);
         expect(ids(), ['Renamed.md', 'Old.md']);
 
         when(
           () => mockIndexingService.getDocument('Renamed.md'),
         ).thenAnswer((_) async => null);
         await repository.deleteNotes(['Renamed.md']);
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
         expect(ids(), ['Old.md']);
 
         verify(
@@ -239,11 +247,12 @@ void main() {
           ),
         ).called(1);
       } finally {
-        await sub.cancel();
+        await lists.cancel();
       }
     });
 
-    test('keeps pinned notes first, matching the index order', () async {
+    test('keeps pinned notes first', () async {
+      await pinOnDisk(['Pinned.md']);
       when(
         () => mockIndexingService.getNotes(
           skip: any(named: 'skip'),
@@ -254,23 +263,21 @@ void main() {
           _makeMetaData(
             id: 'Pinned.md',
             title: 'Pinned',
-            isPinned: true,
             updatedAt: DateTime(2020),
           ),
         ],
       );
 
-      final emissions = <List<NoteMetaData>>[];
-      final sub = repository.watchNotes().listen(emissions.add);
+      final lists = StreamIterator(repository.watchNotes());
       try {
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
         await repository.upsertNote(
           _makeNote(id: 'n', title: 'Newer')..content = '# Newer',
         );
-        await pumpEventQueue();
-        expect(emissions.last.map((n) => n.id), ['Pinned.md', 'Newer.md']);
+        expect(await lists.moveNext(), isTrue);
+        expect(lists.current.map((n) => n.id), ['Pinned.md', 'Newer.md']);
       } finally {
-        await sub.cancel();
+        await lists.cancel();
       }
     });
 
@@ -282,10 +289,9 @@ void main() {
         ),
       ).thenAnswer((_) async => []);
 
-      final emissions = <List<NoteMetaData>>[];
-      final sub = repository.watchNotes().listen(emissions.add);
+      final lists = StreamIterator(repository.watchNotes());
       try {
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
         File('${tempDir.path}/External.md').writeAsStringSync('# External');
         when(
           () => mockIndexingService.getNotes(
@@ -297,9 +303,9 @@ void main() {
         );
 
         expect(await repository.syncNotesFromDisk(), 1);
-        await pumpEventQueue();
+        expect(await lists.moveNext(), isTrue);
 
-        expect(emissions.last.map((n) => n.id), ['External.md']);
+        expect(lists.current.map((n) => n.id), ['External.md']);
         verify(
           () => mockIndexingService.getNotes(
             skip: any(named: 'skip'),
@@ -307,7 +313,7 @@ void main() {
           ),
         ).called(2);
       } finally {
-        await sub.cancel();
+        await lists.cancel();
       }
     });
 
@@ -399,7 +405,8 @@ void main() {
         title: 'Solo Note',
         markdown: '# Solo Note\nbody',
       );
-      final doc = _makeDoc(id: fileName, title: 'Solo Note', isPinned: true);
+      await pinOnDisk([fileName]);
+      final doc = _makeDoc(id: fileName, title: 'Solo Note');
       when(
         () => mockIndexingService.getDocument(fileName),
       ).thenAnswer((_) async => doc);
@@ -591,18 +598,141 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('togglePinNote', () {
-    test('calls IndexingService.togglePin', () async {
+    void write(String name) =>
+        File('${tempDir.path}/$name').writeAsStringSync('# $name');
+
+    test('saves the pin without touching the index', () async {
+      write('a.md');
+
+      expect(await repository.togglePinNote('a.md'), isTrue);
+      expect(await pinsOnDisk(), {'a.md'});
+      expect(await repository.togglePinNote('a.md'), isFalse);
+      expect(await pinsOnDisk(), isEmpty);
+
+      verifyNever(() => mockIndexingService.upsertNote(any()));
+    });
+
+    test('updates the list without reading it again', () async {
+      write('a.md');
+      write('b.md');
       when(
-        () => mockIndexingService.togglePin('1'),
-      ).thenAnswer((_) async => true);
+        () => mockIndexingService.getNotes(
+          skip: any(named: 'skip'),
+          take: any(named: 'take'),
+        ),
+      ).thenAnswer(
+        (_) async => [
+          _makeMetaData(id: 'b.md', title: 'B', updatedAt: DateTime(2026)),
+          _makeMetaData(id: 'a.md', title: 'A', updatedAt: DateTime(2025)),
+        ],
+      );
+      final lists = StreamIterator(repository.watchNotes());
+      await lists.moveNext();
+      expect(lists.current.map((n) => n.id), ['b.md', 'a.md']);
+
+      await repository.togglePinNote('a.md');
+
+      await lists.moveNext();
+      expect(lists.current.map((n) => (n.id, n.isPinned)), [
+        ('a.md', true),
+        ('b.md', false),
+      ]);
+      verify(
+        () => mockIndexingService.getNotes(
+          skip: any(named: 'skip'),
+          take: any(named: 'take'),
+        ),
+      ).called(1);
+      await lists.cancel();
+    });
+
+    test('does nothing for a note that has no file', () async {
+      expect(await repository.togglePinNote('gone.md'), isFalse);
+      expect(await pinsOnDisk(), isEmpty);
+    });
+
+    test('keeps the old state when the pin cannot be saved', () async {
+      write('a.md');
+      await pinOnDisk(['a.md']);
+      Directory('${tempDir.path}/.mechanix/pins.json.tmp').createSync();
+
+      expect(await repository.togglePinNote('a.md'), isTrue);
+    });
+  });
+
+  group('pins follow the note', () {
+    setUp(() {
       when(
-        () => mockIndexingService.getNoteMetaData('1'),
+        () => mockIndexingService.getDocument(any()),
       ).thenAnswer((_) async => null);
+    });
 
-      final result = await repository.togglePinNote('1');
+    test('a new note keeps the pin chosen in the editor', () async {
+      final id = await repository.upsertNote(
+        _makeNote(id: 'temp', title: 'New', isPinned: true),
+      );
 
-      expect(result, isTrue);
-      verify(() => mockIndexingService.togglePin('1')).called(1);
+      expect(await pinsOnDisk(), {id});
+      expect((await repository.getNoteById(id))!.isPinned, isTrue);
+    });
+
+    test('a new note does not inherit a leftover pin of its name', () async {
+      await pinOnDisk(['New.md']);
+
+      await repository.upsertNote(_makeNote(id: 'temp', title: 'New'));
+
+      expect(await pinsOnDisk(), isEmpty);
+    });
+
+    test('saving with an outdated pin value changes nothing', () async {
+      final id = await repository.upsertNote(
+        _makeNote(id: 'temp', title: 'Note'),
+      );
+      await repository.togglePinNote(id);
+
+      await repository.upsertNote(
+        _makeNote(id: id, fileName: id, title: 'Note', isPinned: false),
+      );
+
+      expect(await pinsOnDisk(), {id});
+    });
+
+    test('renaming moves the pin and deleting removes it', () async {
+      final id = await repository.upsertNote(
+        _makeNote(id: 'temp', title: 'Old', isPinned: true),
+      );
+      final renamed = await repository.upsertNote(
+        _makeNote(id: id, fileName: id, title: 'New'),
+      );
+      expect(renamed, 'New.md');
+      expect(await pinsOnDisk(), {'New.md'});
+
+      await repository.deleteNotes([renamed]);
+      expect(await pinsOnDisk(), isEmpty);
+    });
+
+    test('a pin that cannot be saved does not break saving the note', () async {
+      Directory(
+        '${tempDir.path}/.mechanix/pins.json.tmp',
+      ).createSync(recursive: true);
+
+      final id = await repository.upsertNote(
+        _makeNote(id: 'temp', title: 'Note', isPinned: true),
+      );
+
+      expect(id, 'Note.md');
+      final notes = tempDir.listSync().whereType<File>();
+      expect(notes.map((f) => f.uri.pathSegments.last), ['Note.md']);
+      expect((await repository.getNoteById(id))!.isPinned, isTrue);
+    });
+
+    test('disk sync forgets only pins whose file is gone', () async {
+      File('${tempDir.path}/a.md').writeAsStringSync('# A');
+      await pinOnDisk(['a.md', 'gone.md']);
+
+      await repository.syncNotesFromDisk();
+
+      expect(await pinsOnDisk(), {'a.md'});
     });
   });
 
